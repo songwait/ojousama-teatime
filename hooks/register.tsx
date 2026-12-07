@@ -2,11 +2,13 @@ import type { Register, ThemeResult, ThemeSetArgs } from 'claude-code'
 
 import { BACKDROP } from './backdrop.js'
 import { registerDecor, startDecor } from './decor.js'
-import { makeColors } from './make-colors.js'
+import { COLOR_PROBLEMS, COLORS, setLook } from './look.js'
 import { STAGE } from './stage.js'
 import { registerVoice, startVoice } from './voice.js'
 
 // 大小姐的下午茶 (ojousama-teatime): a fan-made skin of Claude 大小姐 and DeepSeek 大肥鱼.
+//   - the look (look.ts): the palette, message bubbles (the person's whale blue, Claude's cream) and a
+//     sound of waves with soft cues, which the desktop app plays once the person turns it on;
 //   - the backdrop: a seaside at dusk (night in dark mode) behind the conversation, the two of them in
 //     the strip left of the conversation column, moving (/ojou move, /ojou size);
 //   - the stage: a portrait seaside in a side pane where the two of them move (/ojou pane);
@@ -23,47 +25,6 @@ type Look = 'live' | 'off'
 
 const DEFAULT_LOOK: Look = 'live'
 
-// Claude's coral for the accent, the whale's blue for literals.
-const ROLES = {
-  accent: '#d9703f',
-  danger: '#c43d3a',
-  success: '#4f8a55',
-  warning: '#c88a16',
-  pro: '#4d6bfe',
-}
-
-// Peach paper by day.
-const LIGHT = {
-  gray: {
-    anchors: {
-      'surface-0': '#f7ece4',
-      'surface-1': '#fbf3ec',
-      'surface-2': '#fef9f4',
-      'surface-3': '#fef9f4',
-      'text-primary': '#2d211d',
-      'text-secondary': '#5b4740',
-      'text-muted': '#76625a',
-    },
-  },
-}
-
-// Night sea by night.
-const DARK = {
-  gray: {
-    anchors: {
-      'surface-0': '#121528',
-      'surface-1': '#181c33',
-      'surface-2': '#1e2340',
-      'surface-3': '#232846',
-      'text-primary': '#f4ede6',
-      'text-secondary': '#d3cbc9',
-      'text-muted': '#a7a0b0',
-    },
-  },
-}
-
-const COLORS = makeColors({ label: '大小姐的下午茶', roles: ROLES, light: LIGHT, dark: DARK })
-
 // Where the pair stands, as window percentages: move = left edge (share of the width), size = height
 // (share of the height). Both ride in the scene's name, so a change is a new scene the app has to draw
 // afresh, and the render hook reads them back from the name.
@@ -77,7 +38,7 @@ const SCENE_VARS = /--m:[0-9.]+;--s:[0-9.]+/
 
 function live(move: number, size: number): ThemeSetArgs {
   return {
-    colors: COLORS.theme,
+    colors: COLORS,
     backdrop: { scene: `${SCENE_PREFIX}-m${move}-s${size}`, glass: { blur: 14, opacity: 0.6 } },
   }
 }
@@ -85,12 +46,16 @@ function live(move: number, size: number): ThemeSetArgs {
 // theme.set throws where this Claude Code refuses the theme, as one that spells the backdrop otherwise
 // does (2.1.321 wanted `backdrop: { id }`; 2.1.325 takes `scene`). Left to throw, it skipped the whole
 // hook: no colors or greeting at the start, and /ojou answering "no command.run hook answered it".
-// Caught, it comes back as one line saying why.
+// Caught, it comes back as one line saying why. setLook first drops what an older build refuses
+// (sound, then style), so only a theme refused even without them is reported.
 type Themer = { theme: { set: (attributes: ThemeSetArgs) => Promise<ThemeResult> } }
 
-async function setTheme($: Themer, attributes: ThemeSetArgs): Promise<ThemeResult | { refused: string }> {
+async function setTheme(
+  $: Themer,
+  attributes: ThemeSetArgs,
+): Promise<{ set: ThemeResult; dropped: string[] } | { refused: string }> {
   try {
-    return await $.theme.set(attributes)
+    return await setLook($, attributes)
   } catch (error) {
     return { refused: error instanceof Error ? error.message : String(error) }
   }
@@ -179,18 +144,18 @@ export const register: Register = on => {
 
     if (look === 'live') {
       // While building: the line that would stop Desktop painting the colors.
-      const unpainted = COLORS.problems.find(line => line.startsWith("Desktop won't paint"))
+      const unpainted = COLOR_PROBLEMS.find(line => line.startsWith("Desktop won't paint"))
 
       if (unpainted !== undefined) {
         $.ui.toast(unpainted)
       }
 
       const { move, size } = await placement($)
-      const set = await setTheme($, live(move, size))
+      const theme = await setTheme($, live(move, size))
 
-      if ('refused' in set) {
-        $.ui.toast(refusedText(set.refused))
-      } else if (set.isDrawn) {
+      if ('refused' in theme) {
+        $.ui.toast(refusedText(theme.refused))
+      } else if (theme.set.isDrawn) {
         $.ui.toast(GREETINGS[Math.floor(Math.random() * GREETINGS.length)] ?? GREETINGS[0]!)
       }
     }
@@ -309,13 +274,19 @@ export const register: Register = on => {
       return { text: '皮肤已关闭。/ojou live 可以再打开。' }
     }
 
-    const set = await setTheme($, live(move, size))
+    const theme = await setTheme($, live(move, size))
 
-    if ('refused' in set) {
-      return { text: refusedText(set.refused) }
+    if ('refused' in theme) {
+      return { text: refusedText(theme.refused) }
     }
 
-    return { text: set.isDrawn ? '皮肤已打开。' : `已记下，但这里画不出主题：${set.reason}` }
+    if (!theme.set.isDrawn) {
+      return { text: `已记下，但这里画不出主题：${theme.set.reason}` }
+    }
+
+    return {
+      text: theme.dropped.length > 0 ? `皮肤已打开（这个版本的应用不收：${theme.dropped.join('、')}）。` : '皮肤已打开。',
+    }
   })
 
   on('ui.render', { component: 'Pane', requestId: STAGE_PANE }, ($, e) => {
