@@ -2,7 +2,8 @@
 
 How the pictures in `hooks/` were made, and how to make them again. The desktop app shows neither
 embedded images in an SVG nor image backdrops, so every picture the mod draws is vector: the
-characters are fine-pixel frames turned into one stroke path per colour.
+characters are pixel frames turned into one stroke path per colour, each colour's strokes running on
+under the colours painted after it.
 
 ## What is here
 
@@ -15,7 +16,7 @@ characters are fine-pixel frames turned into one stroke path per colour.
 | `frames/` | Full-resolution frames with the head locked: `hd_ojou_strip.png` (four frames), `ojou.png` and `feiyu3.png` (smaller strips, for the avatars) |
 | `hd_lock.py` | Locks the head and props across full-resolution frames (exported from the `*.src.aseprite` files as `hd_<name>_<n>.png`) and packs a strip |
 | `pixel_svg.py`, `parts.py` | Shared pieces: pixels to SVG paths, the backdrop's placement CSS, drawing helpers |
-| `gen_backdrop.py` | Writes `hooks/backdrop.js`: the still backdrop (大小姐 at 200 rows, 大肥鱼 at 94) |
+| `gen_backdrop.py` | Writes `hooks/backdrop.js`: the backdrop moving with CSS (大小姐 at 170 rows in four cross-fading frames, 大肥鱼 at 100 rows, both baked from `frames/`) |
 | `gen_stage.py` | Writes `hooks/stage.js`: the side pane's portrait stage, animated with SMIL |
 | `gen_mini.py` | Writes `hooks/mini.js`: the two avatars |
 
@@ -32,11 +33,14 @@ python3 gen_mini.py . ../hooks/mini.js
 
 Each SVG must stay under 131,072 characters (the app's limit for one `Svg`); the scripts print the size.
 
-## What the desktop app did (2026-11-14)
+## What the desktop app does
 
-- The backdrop is drawn as a still picture: CSS and SMIL animation do not run in it, with or without
-  `isInteractive`, frosted or not. Redrawing it from a timer moves it but blinks on every redraw.
+- Since Claude Code 2.1.335 a backdrop's one root `Svg`, framed (`isInteractive`), runs CSS animation.
+  Two SVGs stacked in a Box both draw but hold still, so the backdrop is one SVG. Before 2.1.335 the
+  backdrop was drawn as a still picture.
 - Embedded `data:` images in the SVG are dropped, in the backdrop and in panes; image backdrops
   (JPEG, PNG, animated PNG) and a Markdown picture did not show.
-- Of several SVGs stacked in the backdrop only the first is drawn.
-- In a side pane, a framed (`isInteractive`) SVG does run SMIL animation: that is the stage.
+- In a side pane, a framed SVG runs SMIL animation: that is the stage.
+- When a backdrop is shown still (reduced motion, or held still), the app writes its markup out again
+  (tags spelled out, colours as `rgb()`), and leaves it out past 131,072 characters. The backdrop's
+  rewrite comes to about 125,000.

@@ -1,34 +1,50 @@
 #!/usr/bin/env python3
 """Pixel frames -> SVG paths, so a scene needs no embedded pictures (the desktop app blocks them).
 
-Each pixel row is drawn as horizontal 1-unit strokes, one <path> per colour.
+Each pixel row is drawn as horizontal 1-unit strokes, one <path> per colour, biggest colours first. A
+colour's stroke runs on across pixels that a later colour paints over, so runs are longer and fewer.
 
     from pixel_svg import layer, _load
 """
 from PIL import Image
 
 
-def _runs(pixels):
-    """pixels: {(x, y): '#rrggbb'} -> {colour: [(y, x, n), ...]} sorted."""
-    by_colour = {}
+def _runs(pixels, cover=frozenset()):
+    """pixels: {(x, y): '#rrggbb'} -> (colours in paint order, {colour: [(y, x, n), ...]}).
+
+    A run of a colour may cross pixels of colours painted after it, and positions in `cover`, which
+    something drawn later paints over."""
+    count = {}
+    for c in pixels.values():
+        count[c] = count.get(c, 0) + 1
+    order = sorted(count, key=lambda c: -count[c])
+    rank = {c: i for i, c in enumerate(order)}
+    rows = {}
     for (x, y), c in pixels.items():
-        by_colour.setdefault(c, set()).add((y, x))
-    out = {}
-    for c, pts in by_colour.items():
-        runs = []
-        for y, x in sorted(pts):
-            if runs and runs[-1][0] == y and runs[-1][1] + runs[-1][2] == x:
-                runs[-1] = (y, runs[-1][1], runs[-1][2] + 1)
-            else:
-                runs.append((y, x, 1))
-        out[c] = runs
-    return out
+        rows.setdefault(y, {})[x] = c
+    out = {c: [] for c in order}
+    for y in sorted(rows):
+        row = rows[y]
+        for c in order:
+            r = rank[c]
+            run = None
+            for x in sorted(x for x, cc in row.items() if cc == c):
+                gap = range(run[1] + run[2], x) if run else ()
+                if run and all((k in row and rank[row[k]] > r) or (k, y) in cover for k in gap):
+                    run = (y, run[1], x - run[1] + 1)
+                else:
+                    if run:
+                        out[c].append(run)
+                    run = (y, x, 1)
+            if run:
+                out[c].append(run)
+    return order, out
 
 
 def _path(runs):
     d = []
     px = py = None
-    for y, x, n in runs:
+    for y, x, n in sorted(runs):
         if px is None:
             d.append(f"M{x} {y}")
         else:
@@ -40,10 +56,9 @@ def _path(runs):
     return "".join(d)
 
 
-def layer(pixels):
-    runs = _runs(pixels)
-    # biggest colours first, so overlap order is stable
-    return "".join(f'<path stroke="{c}" d="{_path(r)}"/>' for c, r in sorted(runs.items(), key=lambda kv: -len(kv[1])))
+def layer(pixels, cover=frozenset()):
+    order, runs = _runs(pixels, cover)
+    return "".join(f'<path stroke="{c}" d="{_path(runs[c])}"/>' for c in order)
 
 
 def _load(path, alpha_min=128):

@@ -37,20 +37,43 @@ def near(a, b, snap=SNAP):
 def frames(paths, snap=SNAP):
     """Pixel frames -> (shared layer, [each frame's own layer], size): pixels the same in every frame are
     drawn once; later frames' colours close to frame 1's take frame 1's, so frames do not shimmer."""
-    fr = [_load(p)[0] for p in paths]
-    size = _load(paths[0])[1]
+    return split_frames([_load(p)[0] for p in paths], snap) + (_load(paths[0])[1],)
+
+
+def split_frames(fr, snap=SNAP):
+    """Pixel dicts -> (shared layer, [each frame's own layer]). Under the shared layer's strokes, a spot
+    every frame paints over anyway counts as covered, so its runs merge across it."""
     base = fr[0]
     snapped = [base] + [{k: (base[k] if k in base and near(base[k], v, snap) else v) for k, v in g.items()} for g in fr[1:]]
     shared = {k: v for k, v in base.items() if all(p.get(k) == v for p in snapped[1:])}
     per = [{k: v for k, v in p.items() if shared.get(k) != v} for p in snapped]
-    return layer(shared), [layer(p) for p in per], size
+    painted_by_all = frozenset(set(snapped[0]).intersection(*map(set, snapped[1:])) - set(shared))
+    return layer(shared, painted_by_all), [layer(p) for p in per]
 
 
-def pixel_group(x, y, h_units, size, inner):
-    """Pixel strokes (one unit per pixel) placed at x, y and scaled to h_units tall."""
+def hd_frames(strip, frame_w, frame_h, count, rows, colours, alpha_min=140):
+    """Full-resolution frames from a strip -> pixel dicts `rows` tall on one shared palette, and the size."""
+    s = Image.open(f"{SRC}/{strip}").convert("RGBA")
+    w = round(frame_w * rows / frame_h)
+    ims = [s.crop((i * frame_w, 0, (i + 1) * frame_w, frame_h)).resize((w, rows), Image.LANCZOS) for i in range(count)]
+    sheet = Image.new("RGB", (w * count, rows), (0, 0, 0))
+    for i, im in enumerate(ims):
+        sheet.paste(im, (i * w, 0), im.getchannel("A"))
+    q = sheet.quantize(colors=colours, method=Image.MEDIANCUT, dither=Image.NONE).convert("RGB").load()
+    out = []
+    for i, im in enumerate(ims):
+        a = im.getchannel("A").load()
+        out.append({(x, y): "#%02x%02x%02x" % q[i * w + x, y] for y in range(rows) for x in range(w) if a[x, y] >= alpha_min})
+    return out, (w, rows)
+
+
+def pixel_group(x, y, h_units, size, inner, crisp=True):
+    """Pixel strokes (one unit per pixel) placed at x, y and scaled to h_units tall. Crisp edges keep hard
+    pixels, but at a scale between whole pixels they make rows uneven; smoothed, the rows stay even."""
     s = h_units / size[1]
+    edges = ' shape-rendering="crispEdges"' if crisp else ''
     return (f'<g transform="translate({f(x)} {f(y)}) scale({f(s)})"><g transform="translate(0 .5)" fill="none" '
-            f'stroke-width="1.08" shape-rendering="crispEdges">{inner}</g></g>')
+            f'stroke-width="1.08"{edges}>{inner}</g></g>')
 
 
 def cast_css():

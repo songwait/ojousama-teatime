@@ -8,17 +8,16 @@ import { registerVoice, startVoice } from './voice.js'
 
 // 大小姐的下午茶 (ojousama-teatime): a fan-made skin of Claude 大小姐 and DeepSeek 大肥鱼.
 //   - the backdrop: a seaside at dusk (night in dark mode) behind the conversation, the two of them in
-//     the strip left of the conversation column (/ojou move, /ojou size);
+//     the strip left of the conversation column, moving (/ojou move, /ojou size);
 //   - the stage: a portrait seaside in a side pane where the two of them move (/ojou pane);
 //   - chat decorations: avatars, a line of talk above the prompt, words on the working line and the
 //     hint, a status line (decor.tsx, /ojou deco);
 //   - the voice: an added system prompt section so small talk comes back as the two of them talking
 //     (voice.ts, /ojou voice, off by default).
 //
-// What the desktop app does with a backdrop (measured 2026-11-14): it draws the SVG as a still picture
-// (no CSS or SMIL animation, framed or not), drops embedded pictures, draws only the first of several
-// stacked SVGs, and redrawing it from a timer blinks. So the backdrop is one still vector SVG, and the
-// motion lives in the pane, where a framed SVG does run SMIL animation.
+// The desktop app animates a backdrop's one root Svg with CSS (since Claude Code 2.1.335); several
+// stacked Svgs draw but hold still, and embedded pictures are refused. So the backdrop is one vector
+// SVG moving with CSS, and the pane's stage moves with SMIL in its framed Svg.
 
 type Look = 'live' | 'off'
 
@@ -373,7 +372,11 @@ export const register: Register = on => {
     const vars = `--m:${Number(named[1]) / 100};--s:${Number(named[2]) / 100}`
 
     return (
-      <Svg source={BACKDROP.replace(SCENE_VARS, vars)} alt="黄昏的海边，Claude 大小姐捧着茶杯，大肥鱼捧着一碗白米饭" />
+      <Svg
+        source={BACKDROP.replace(SCENE_VARS, vars)}
+        alt="黄昏的海边，Claude 大小姐捧着茶杯，大肥鱼捧着一碗白米饭"
+        isInteractive
+      />
     )
   })
 }
