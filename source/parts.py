@@ -134,12 +134,15 @@ def cast_css():
         return 0, 1600, (900 - vh) / 2, vh
     bounds = [(1, 2), (3, 5), (7, 10), (4, 5), (9, 10), (1, 1), (11, 10), (6, 5), (13, 10), (7, 5), (3, 2),
               (8, 5), (17, 10), (16, 9), (19, 10), (2, 1), (11, 5), (12, 5), (13, 5)]
-    out = []
+    out, last = [], {}
     for i, (n, d) in enumerate(bounds):
         lo = n / d
         hi = bounds[i + 1][0] / bounds[i + 1][1] if i + 1 < len(bounds) else lo * 1.08
         x0, vw, y0, vh = vis((lo + hi) / 2)
-        rule = f"--x0:{x0:.0f};--vw:{vw:.0f};--y0:{y0:.0f};--vh:{vh:.0f}"
+        now = {"x0": f"{x0:.0f}", "vw": f"{vw:.0f}", "y0": f"{y0:.0f}", "vh": f"{vh:.0f}"}
+        # A wider bucket's rule matches on top of the narrower ones, so it gives only what changed.
+        rule = ";".join(f"--{k}:{v}" for k, v in now.items() if last.get(k) != v)
+        last = now
         out.append(f":root{{{rule}}}" if i == 0 else f"@media (min-aspect-ratio:{n}/{d}){{:root{{{rule}}}}}")
     k = "(var(--s) * var(--vh) / 513)"          # canvas units per cast-box unit
     left = "(var(--x0) + var(--m) * var(--vw))"
@@ -201,13 +204,27 @@ def glints():
     return "".join(out)
 
 
-def stars():
-    out = []
+def stars(cls):
+    """The night's stars as dots (strokes of no length with round ends), one path for each of four beats
+    and two sizes, so they twinkle apart in eight groups."""
+    found = []
     for _ in range(46):
         x, y = random.uniform(10, 1590), random.uniform(10, 470)
         if (x - 250) ** 2 + (y - 495) ** 2 < 110 ** 2:
             continue
-        out.append(f'<circle class="tw" cx="{f(x)}" cy="{f(y)}" r="{random.choice([1.1, 1.4, 1.8, 2.2])}" opacity="{random.uniform(.3, 1):.2f}"/>')
+        found.append((x, y, random.choice([1.1, 1.4, 1.8, 2.2]), random.uniform(.3, 1)))
+    groups = {}
+    for x, y, r, glow in found:
+        groups.setdefault((random.randint(1, 4), r > 1.5), []).append((round(x), round(y), r, glow))
+    out = []
+    for (beat, _), dots in sorted(groups.items()):
+        d, px, py = [], None, None
+        for x, y, _, _ in dots:
+            d.append(f"M{x} {y}h0" if px is None else f"m{x - px}{'' if y < py else ' '}{y - py}h0")
+            px, py = x, y
+        width = 2 * sum(dot[2] for dot in dots) / len(dots)
+        glow = sum(dot[3] for dot in dots) / len(dots)
+        out.append(f'<path class="{cls} a{beat}" stroke-width="{f(width)}" opacity="{glow:.2f}" d="{"".join(d)}"/>')
     return "".join(out)
 
 

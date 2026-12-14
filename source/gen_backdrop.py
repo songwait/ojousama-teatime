@@ -22,6 +22,7 @@ Reduce Motion. The mod moves and sizes the pair by rewriting CAST_VARS (/ojou mo
 usage: gen_backdrop.py <out.js> [<preview.svg>]
 """
 import cmath
+import colorsys
 import json
 import math
 import random
@@ -44,11 +45,38 @@ def in_tuft(x, y):
     return (y < 6 and x < 135) or (y < TUFT_BASE and x < 101)
 
 
+TASSEL_TOP = 127                                  # the gold tassels under the flower hang from this row
+# Things between the neck and the waist the colour of her hair that are not her hair: the cup's pattern,
+# the bow's gem and the belt.
+NOT_HAIR = [(112, 178, 172, 216), (128, 156, 166, 184), (95, 208, 195, 230)]
+CUP = (140, 186)                                  # the middle of the teacup's rim
+
+
+def hue(colour):
+    """A colour's hue (degrees), saturation and value."""
+    h, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in P.rgb(colour)))
+    return h * 360, sat, val
+
+
+def is_hair(colour, x, y):
+    h, sat, val = hue(colour)
+    return 8 <= h <= 34 and sat >= .42 and .35 <= val <= .98 and not any(
+        x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in NOT_HAIR)
+
+
+def in_tassel(colour, x, y):
+    h, sat, val = hue(colour)
+    return 180 <= x < 212 and TASSEL_TOP <= y < NECK and 34 < h <= 55 and sat >= .45 and val >= .55
+
+
 # 大肥鱼's frame is 145 by 205; she is drawn FEIYU_ROWS pixels tall.
 FEIYU_ROWS = 140
 FEIYU_FACE = (88, 62, 28, 21)
 TAIL_ROOT = 38                                    # her whale tail: left of this column, from row 131 down
 FIN_BASE = 10                                     # the fin on her hood: above this row, right of column 54
+
+
+LEGS = 174                                        # her legs, from under the skirt's hem; bent in the air
 
 
 def in_tail(x, y):
@@ -64,10 +92,18 @@ def in_fin(x, y):
 OJOU_EYES = [((151, 112, 15, 11), (138, 110, 151, 118, 164, 108)), ((105, 123, 14, 11), (94, 121, 105, 129, 117, 122))]
 FEIYU_EYES = [((77.5, 61, 7, 7), (71, 61, 77.5, 65, 84, 60)), ((98.5, 58, 6.5, 7.5), (93, 58, 98.5, 62, 104, 56))]
 
-# Both blink now and then, a little apart. Closed eyes are hidden in the markup itself, so they stay
-# hidden in the still picture.
-BLINK = '''.blink{animation:blink 4.6s infinite}.b2{animation-duration:5.3s;animation-delay:-2.1s}
-@keyframes blink{0%,94%{opacity:0}95%,98%{opacity:1}99%,100%{opacity:0}}'''
+# Both blink now and then, a little apart, once and then twice in each cycle; a lid sweeps down from the
+# top of the eye and back up. Closed eyes are hidden in the markup itself, so they stay hidden in the
+# still picture.
+BLINK = '''.blink,.lid{animation:blink 9.2s infinite}.lid{animation-name:lid}
+.b2,.b2 .lid{animation-duration:10.6s;animation-delay:-4.2s}
+@keyframes blink{0%,45.9%,48.4%,89.9%,92.4%,93.4%,95.9%,100%{opacity:0}46%,48.3%,90%,92.3%,93.5%,95.8%{opacity:1}}
+@keyframes lid{0%,46%,48.3%,90%,92.3%,93.5%,95.8%,100%{transform:scaleY(.2)}46.8%,47.4%,90.8%,91.3%,94.3%,94.8%{transform:scaleY(1)}}'''
+
+# Steam curls up from her cup and fades.
+STEAM = '''.steam{fill:none;stroke:#fffaf2;stroke-linecap:round;transform-box:fill-box;transform-origin:50% 100%;
+animation:steam 3.8s ease-out infinite}.s2{animation-delay:-1.9s}
+@keyframes steam{0%{opacity:0;transform:translateY(3px) scaleY(.5)}35%{opacity:.6}100%{opacity:0;transform:translateY(-6px) scaleY(1.15)}}'''
 
 # Every sway is a sine from -a to +a and back: a shift (tx), a horizontal skew (kx) or a vertical one
 # (ky), each group giving its amplitude --a (in its pixels or degrees), half its period --t and its delay
@@ -87,12 +123,17 @@ WAVE_STRIPS = 8
 LEAN = (.45, 6.4, 0)
 TILT = (1.1, 6.4, 1.1)
 BOB = (5, 3.2, 2.2)
+# Her hair beside her body bows out and back between the neck and the waist with the breeze (its widest
+# in her drawn pixels), and the tassels swing from their tops a beat behind her head (degrees).
+HAIR = (1.1, WAVE_SECONDS, -.5)
+SWING = (5, 3.2, 2.6)
 # 大肥鱼's tail and fin, in degrees, with periods and lags.
 FLAP = (6, 1.6, 0)
 WAG = (10, 1.6, 1.4)
 
 # 大肥鱼 hops twice and rests, in continuous motion the browser draws at the screen's own rate: crouch,
-# rise stretching, top out, fall, land squashing, recover; her shadow shrinks and fades while she is up.
+# rise stretching, top out, fall, land squashing, recover; her shadow shrinks and fades while she is up,
+# and from take-off to landing her legs are those of her frame in the air, bent.
 HOP = '''.hop,.fysh{transform-box:fill-box;animation:3.2s infinite}
 .hop{transform-origin:50% 100%;animation-name:hop}.fysh{transform-origin:center;animation-name:fysh}
 @keyframes hop{0%,100%{transform:none}
@@ -103,13 +144,16 @@ HOP = '''.hop,.fysh{transform-box:fill-box;animation:3.2s infinite}
 35%{transform:translate(0,-46px) rotate(1.6deg);animation-timing-function:ease-in}
 18%,40%{transform:scale(1.09,.89)}
 23%,45%{transform:none}}
-@keyframes fysh{0%,4%,18%,26%,40%,100%{transform:none;opacity:1}13%,35%{transform:scale(.62);opacity:.45}}'''
+@keyframes fysh{0%,4%,18%,26%,40%,100%{transform:none;opacity:1}13%,35%{transform:scale(.62);opacity:.45}}
+.legs,.air{animation:3.2s infinite}.legs{animation-name:legs}.air{animation-name:air}
+@keyframes legs{0%,6%,16.5%,28%,38.5%,100%{opacity:1}6.1%,16.4%,28.1%,38.4%{opacity:0}}
+@keyframes air{0%,6%,16.5%,28%,38.5%,100%{opacity:0}6.1%,16.4%,28.1%,38.4%{opacity:1}}'''
 
 # 大小姐 breathes, slowly.
 BREATH = '''.breath{transform-box:fill-box;transform-origin:50% 100%;animation:breath 3.6s ease-in-out infinite}
 @keyframes breath{0%,100%{transform:none}50%{transform:scale(1.004,1.009)}}'''
 
-SCENERY = '''.glint{fill:#fff4dc}.sp{fill:#ffe1a0}.tw{fill:#fff6ea}
+SCENERY = '''.glint{fill:#fff4dc}.sp{fill:#ffe1a0}.tw{stroke:#fff6ea;stroke-linecap:round}
 .pt{animation:fall 16s linear infinite}
 .spin{animation:spin 4s linear infinite;transform-box:fill-box;transform-origin:center}
 @keyframes fall{0%{transform:translate(0,0);opacity:0}6%{opacity:1}88%{opacity:1}100%{transform:translate(-980px,900px);opacity:0}}
@@ -175,7 +219,7 @@ def scenery():
                                                            (300, 820, 420, "#0a0a18", .35)]),
         '<circle class="day sun" cx="258" cy="492" r="150" fill="url(#sunG)"/>',
         '<circle class="night" cx="250" cy="495" r="140" fill="url(#moonG)"/>',
-        f'<g class="night">{twinkling(P.stars(), "tw")}</g>',
+        f'<g class="night">{P.stars("tw")}</g>',
         twinkling(P.glints(), "glint"),
         f'<g class="day">{twinkling(sparkles, "sp")}</g>',
         petals(),
@@ -224,6 +268,47 @@ def face_group(face, blink, k):
     return (f'<g transform="translate(0 {P.f(.5 * k - .5)}) scale({P.f(k)})">' + P.layer(face) + blink + '</g>')
 
 
+def fill_under(part, around):
+    """For each pixel of `part`, the colour of the nearest pixel on its row in `around` that is not in
+    `part`: what shows when the part moves off it."""
+    out = {}
+    for (x, y) in part:
+        for d in range(1, 12):
+            c = next((around[q] for q in ((x - d, y), (x + d, y)) if q in around and q not in part), None)
+            if c is not None:
+                out[(x, y)] = c
+                break
+    return out
+
+
+def near_other(p, part, others, reach=2):
+    """Whether a pixel of `part` is within `reach` on its row of a pixel in `others`."""
+    x, y = p
+    return any((x + d, y) in others for d in range(-reach, reach + 1) if d)
+
+
+def bowing(hair, neck, mid, waist):
+    """Her hair between the neck and the waist, bowing out and back: the upper half skewed from the neck,
+    the lower half shifted as far and skewed back to the waist, so it bends at the middle and stays joined
+    at both ends. Each half reaches a row under the next part."""
+    amp, seconds, lag = HAIR
+    upper = {p: c for p, c in hair.items() if p[1] <= mid}
+    lower = {p: c for p, c in hair.items() if p[1] >= mid}
+    up = math.degrees(math.atan(amp / (mid - neck)))
+    down = -math.degrees(math.atan(amp / (waist - mid)))
+    return (sway("kx", up, seconds, lag, f"0 {neck - .5}px") + P.layer(upper) + "</g>" +
+            sway("tx", amp, seconds, lag) + sway("kx", down, seconds, lag, f"0 {mid - .5}px") + P.layer(lower) +
+            "</g></g>")
+
+
+def steam(k):
+    """Two wisps over her cup, in her drawn pixels."""
+    x, y = CUP[0] * k, CUP[1] * k
+    wisp = lambda dx, cls: (f'<path class="steam {cls}" stroke-width=".7" opacity="0" '
+                            f'd="M{P.f(x + dx)} {P.f(y - 1)}c-1.6 -2 1.6 -3.4 0 -5.4s1.4 -3.4 0 -5.4"/>')
+    return wisp(-2, "s1") + wisp(2.4, "s2")
+
+
 def ojou():
     """大小姐: her markup inside a pixel group, and her width in cast units."""
     frame = Image.open(f"{P.SRC}/frames/hd_ojou_strip.png").convert("RGBA").crop((0, 0, 284, 420))
@@ -237,10 +322,17 @@ def ojou():
     # Each part reaches a row under the part drawn after it, so their edges meet over paint, not over
     # the sea: the feet under the skirt, each strip under the next, the skirt under the torso, the
     # torso under the head and the head under the tuft's root.
-    tuft = {p: c for p, c in body.items() if in_tuft((p[0] + .5) / k, (p[1] + .5) / k)}
-    base = row(TUFT_BASE)
+    at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
+    tuft = {p: c for p, c in body.items() if in_tuft(*at(p))}
+    tassels = {p: c for p, c in body.items() if in_tassel(c, *at(p))}
+    hair = {p: c for p, c in body.items() if neck - 1 <= p[1] < waist and is_hair(c, *at(p))}
+    base, tassel_top, mid = row(TUFT_BASE), row(TASSEL_TOP), (neck + waist) // 2
+    # Where the tassels and the hair move off, what lay beside them shows: under the tassels and the
+    # hair's inner edge, the nearest other colour on the row.
     head = {p: c for p, c in body.items() if p[1] < neck and (p not in tuft or p[1] >= base - 1) and p not in covered}
-    torso = {p: c for p, c in body.items() if neck - 1 <= p[1] < waist}
+    head.update(fill_under(tassels, head))
+    torso = {p: c for p, c in body.items() if neck - 1 <= p[1] < waist and p not in hair}
+    torso.update(fill_under({p: c for p, c in hair.items() if near_other(p, hair, torso)}, torso))
     feet = {p: c for p, c in body.items() if p[1] >= hem - 1}
     blink = closed_eyes(OJOU_EYES, face, "#4a2418", "b1")
     # The skirt and the hair over it, in strips from the waist to the hem.
@@ -256,7 +348,9 @@ def ojou():
     inner = "".join([
         P.layer(feet), *strips,
         sway("kx", LEAN[0], LEAN[1], LEAN[2], f"0 {waist - .5}px"), P.layer(torso),
+        bowing(hair, neck, mid, waist), steam(k),
         sway("kx", TILT[0], TILT[1], TILT[2], f"0 {neck - .5}px"), P.layer(head, covered),
+        sway("kx", SWING[0], SWING[1], SWING[2], f"0 {tassel_top - .5}px"), P.layer(tassels), "</g>",
         sway("kx", BOB[0], BOB[1], BOB[2], f"0 {base - .5}px"), P.layer(tuft), "</g>",
         face_group(face, blink, k), "</g></g>",
     ])
@@ -265,7 +359,8 @@ def ojou():
 
 def feiyu():
     """大肥鱼: her markup inside a pixel group, and her width in cast units."""
-    frame = Image.open(f"{P.SRC}/frames/feiyu3.png").convert("RGBA").crop((0, 0, 145, 205))
+    strip = Image.open(f"{P.SRC}/frames/feiyu3.png").convert("RGBA")
+    frame, flying = strip.crop((0, 0, 145, 205)), strip.crop((290, 0, 435, 205))
     k = FEIYU_ROWS / 205
     small = frame.resize((round(145 * k), FEIYU_ROWS), Image.LANCZOS)
     palette = P.palette_of(small, 32)
@@ -274,13 +369,18 @@ def feiyu():
     at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
     tail = {p: c for p, c in body.items() if in_tail(*at(p))}
     fin = {p: c for p, c in body.items() if in_fin(*at(p))}
-    # Her body reaches under the roots of the tail and the fin, so their edges meet over paint.
+    legs_top = round(LEGS * k)
+    legs = {p: c for p, c in body.items() if p[1] >= legs_top}
+    bent = {p: c for p, c in P.bake(flying.resize(small.size, Image.LANCZOS), palette).items() if p[1] >= legs_top}
+    # Her body reaches under the roots of the tail, the fin and the legs, so their edges meet over paint.
     root, fin_base = round(TAIL_ROOT * k), round(FIN_BASE * k)
     rest = {p: c for p, c in body.items()
-            if p not in covered and (p not in tail or p[0] >= root - 1) and (p not in fin or p[1] >= fin_base - 1)}
+            if p not in covered and (p not in tail or p[0] >= root - 1) and (p not in fin or p[1] >= fin_base - 1)
+            and (p not in legs or p[1] == legs_top)}
     blink = closed_eyes(FEIYU_EYES, face, "#241c3c", "b2")
     inner = "".join([
         P.layer(rest, covered),
+        f'<g class="legs">{P.layer(legs)}</g><g class="air" opacity="0">{P.layer(bent)}</g>',
         sway("ky", FLAP[0], FLAP[1], FLAP[2], f"{root}px 0"), P.layer(tail), "</g>",
         sway("kx", WAG[0], WAG[1], WAG[2], f"0 {fin_base - .5}px"), P.layer(fin), "</g>",
         face_group(face, blink, k),
@@ -295,38 +395,36 @@ def is_skin(colour):
 
 def closed_eyes(eyes, pixels, lash, cls):
     """The two closed eyes over a face, in its frame's pixels: each eye, a little beyond its box so the
-    upper lashes go too, painted over with the nearest skin on its row (or the nearest row below with
-    any); then the lid's line. Hidden but while blinking."""
-    patch = {}
-    for (cx, cy, rx, ry), _ in eyes:
+    upper lashes go too, all skin (the nearest skin on its row, or the nearest row below with any), and
+    the lid's line. Each eye sweeps shut from its top: the skin and the line squeezed up to a fifth of
+    their height open out to full and back. Hidden but while blinking."""
+    out = []
+    for (cx, cy, rx, ry), (x1, y1, xm, ym, x2, y2) in eyes:
         rx, ry, cy = rx + 2, ry + 2, cy - 1
         top = round(cy - ry)
-        skin_below = None
-        rows = []
+        patch, skin_below = {}, None
         for y in range(round(cy + ry), top - 1, -1):
             half = rx * max(0, 1 - ((y - cy) / ry) ** 2) ** .5
-            x0, x1 = round(cx - half), round(cx + half)
+            x0, x1_ = round(cx - half), round(cx + half)
             sides = [next(((x, pixels[(x, y)]) for x in xs if is_skin(pixels.get((x, y), "#000000"))), None)
-                     for xs in (range(x0 - 1, x0 - 14, -1), range(x1 + 1, x1 + 14))]
-            sides = [side for side in sides if side is not None]
-            if sides:
-                skin_below = sides
-            rows.append((y, x0, x1, sides or skin_below))
-        for y, x0, x1, sides in rows:
-            for x in range(x0, x1 + 1):
+                     for xs in (range(x0 - 1, x0 - 14, -1), range(x1_ + 1, x1_ + 14))]
+            sides = [side for side in sides if side is not None] or skin_below
+            skin_below = sides
+            for x in range(x0, x1_ + 1):
                 c = pixels.get((x, y))
-                if c is None or is_skin(c) or sides is None:
+                if c is None or sides is None:
                     continue
-                patch[(x, y)] = min(sides, key=lambda side: abs(side[0] - x))[1]
-    lids = "".join(f'<path d="M{x1} {y1}Q{xm} {ym * 2 - (y1 + y2) / 2} {x2} {y2}" stroke="{lash}" stroke-width="1.6" '
-                   'stroke-linecap="round"/>' for _, (x1, y1, xm, ym, x2, y2) in eyes)
-    return f'<g class="blink {cls}" opacity="0">{P.layer(patch)}<g transform="translate(0 -.5)">{lids}</g></g>'
+                patch[(x, y)] = c if is_skin(c) else min(sides, key=lambda side: abs(side[0] - x))[1]
+        lid = (f'<path d="M{x1} {y1}Q{xm} {ym * 2 - (y1 + y2) / 2} {x2} {y2}" stroke="{lash}" stroke-width="1.6" '
+               'stroke-linecap="round" transform="translate(0 -.5)"/>')
+        out.append(f'<g class="lid" style="transform-origin:0 {top - .5}px">{P.layer(patch)}{lid}</g>')
+    return f'<g class="blink {cls}" opacity="0">{"".join(out)}</g>'
 
 
 def build():
     oj_markup, oj_w = ojou()
     fy_markup, fy_w = feiyu()
-    css = style(SCENERY, SWAY, BLINK, BREATH, HOP)
+    css = style(SCENERY, SWAY, BLINK, STEAM, BREATH, HOP)
     cast, colours = named_colours(f'<g class="breath">{oj_markup}</g><g class="hop">{fy_markup}</g>',
                                   taken=set(re.findall(r"\.([A-Za-z][\w-]*)", css)))
     return "".join([

@@ -19,7 +19,7 @@ the backdrop names each colour once, as a CSS class.
 | `frames/` | Full-resolution frames with the head locked: `hd_ojou_strip.png` (four frames), `ojou.png` and `feiyu3.png` (smaller strips, for the avatars) |
 | `hd_lock.py` | Locks the head and props across full-resolution frames (exported from the `*.src.aseprite` files as `hd_<name>_<n>.png`) and packs a strip |
 | `pixel_svg.py`, `parts.py` | Shared pieces: pixels to SVG paths, the backdrop's placement CSS, drawing helpers |
-| `gen_backdrop.py` | Writes `hooks/backdrop.js`: the backdrop moving with CSS. 大小姐 at 205 rows in horizontal bands, each shifted and skewed about its top edge so the bands always meet: a wave down the skirt, a lean, a head tilt, the tuft bobbing; 大肥鱼 at 140 rows hopping, her tail and hood fin skewed about their roots. Each face is drawn again at its frame's full resolution (420 and 205 rows). Both baked from `frames/` |
+| `gen_backdrop.py` | Writes `hooks/backdrop.js`: the backdrop moving with CSS. 大小姐 at 205 rows in horizontal bands, each shifted and skewed about its top edge so the bands always meet: a wave down the skirt, a lean, a head tilt, the tuft and the tassels swinging, the hair beside her body bowing between the neck and the waist, steam over the cup; 大肥鱼 at 140 rows hopping, her tail and hood fin skewed about their roots, her legs those of her third frame, bent, while she is in the air. Each face is drawn again at its frame's full resolution (420 and 205 rows). Both baked from `frames/` |
 | `gen_stage.py` | Writes `hooks/stage.js`: the side pane's portrait stage, animated with SMIL, the pair baked from the full-resolution frames (大小姐 150 rows, four cross-fading frames; 大肥鱼 90 rows) with smoothed edges |
 | `gen_mini.py` | Writes `hooks/mini.js`: the two avatars |
 
@@ -53,4 +53,4 @@ Each SVG must stay under 131,072 characters (the app's limit for one `Svg`); the
   only adds the leaves.
 - When a backdrop is shown still (reduced motion, or held still), the app writes its markup out again
   (tags spelled out, colours as `rgb()`), and leaves it out past 131,072 characters. The backdrop's
-  rewrite comes to about 122,000 (`hooks/scenes.test.tsx` estimates it).
+  rewrite comes to about 126,500 (`hooks/scenes.test.tsx` estimates it).

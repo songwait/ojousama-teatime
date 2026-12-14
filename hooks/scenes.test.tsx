@@ -35,7 +35,7 @@ test('the backdrop draws the moving seaside placed by its scene, under the leave
   await ui.unmount()
 })
 
-test('the still copy written under Reduce Motion fits too, and shows the pair with their eyes open', async ($, on) => {
+test('the still copy written under Reduce Motion fits too, and shows the pair at rest', async ($, on) => {
   stubs(on)
   await $.session.start(START)
 
@@ -44,11 +44,12 @@ test('the still copy written under Reduce Motion fits too, and shows the pair wi
   // The copy spells each self-closing tag out in full and each colour as rgb(r, g, b).
   const closings = [...source.matchAll(/<([a-zA-Z]+)[^<>]*\/>/g)].reduce((sum, m) => sum + (m[1] ?? '').length + 3, 0)
   const colours = source.match(/#[0-9a-fA-F]{6}\b/g)?.length ?? 0
-  const blinks = source.match(/<g class="blink[^"]*"[^>]*>/g) ?? []
+  // What shows only in motion: closed eyes, the legs bent in the air, the steam over the cup.
+  const moving = source.match(/<(g|path) class="(blink|air|steam)[^"]*"[^>]*>/g) ?? []
 
   expect(source.length + closings + 10 * colours < 131072).toBe(true)
-  expect(blinks.length).toBe(2)
-  expect(blinks.every(tag => tag.includes('opacity="0"'))).toBe(true)
+  expect(moving.length).toBe(5)
+  expect(moving.every(tag => tag.includes('opacity="0"'))).toBe(true)
   await ui.unmount()
 })
 
