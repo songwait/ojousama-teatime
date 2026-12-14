@@ -10,8 +10,8 @@ frames' full resolution over that, so eyes and mouths stay sharp at the default 
 her skirt and the hair over it sway in a wave running down from the waist, her feet still; above the
 waist she leans, her head tilts at the neck and the tuft on top of it bobs a beat behind; and she
 breathes. 大肥鱼 hops twice in continuous motion, squashing, stretching and tipping in the air, her tail
-flapping and the fin on her hood wagging. Both blink now and then. Petals fall, stars, sea glints and
-sparkles twinkle, and the sun's glow breathes. The plain markup is everything at rest, so a person who
+flapping and the fin on her hood wagging. Both blink now and then. The season's leaves, petals or snow
+fall, stars, sea glints and sparkles twinkle, and the sun's glow breathes. The plain markup is everything at rest, so a person who
 asked for reduced motion sees a finished still picture.
 
 It is one SVG because the desktop app animates only a backdrop's one root Svg: two stacked in a Box
@@ -19,23 +19,63 @@ drew, but held still. Everything is paths, since the app refuses embedded pictur
 whole stays under the engine's 131,072 characters, as does the longer copy the app writes of it under
 Reduce Motion. The mod moves and sizes the pair by rewriting CAST_VARS (/ojou move, /ojou size).
 
-usage: gen_backdrop.py <out.js> [<preview.svg>]
+There is a whole scene for each season, the pair in that season's clothes (frames/seasons/, the autumn
+frames standing in for any not made yet) and that season's falling things and tint, and a set of pieces
+for each weather (weather_svg.py). The mod puts the weather's pieces in at the markers every scene
+carries, so each season is baked at the most rows that leave room for its scene with the largest
+weather, still copy and all. With a preview dir it also writes every season under every weather there.
+
+usage: gen_backdrop.py <out.js> [<preview dir>]
 """
 import cmath
 import colorsys
+import functools
 import json
 import math
+import os
 import random
 import re
 import sys
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 import parts as P
+import weather_svg as W
 from pixel_svg import named_colours
 
-# 大小姐's frame is 284 by 420; she is drawn OJOU_ROWS pixels tall. Heights below are in the frame's rows.
+SEASONS = ("spring", "summer", "autumn", "winter")
+WEATHERS = ("clear", "cloudy", "windy", "rain", "snow", "fog")
+# Where a weather's pieces go: hooks/backdrop.d.ts says what each is.
+MARKERS = {"style": "/*weather*/", "back": "<!--weather-back-->", "front": "<!--weather-front-->",
+           "ojouHead": "<!--ojou-head-->", "feiyuHead": "<!--feiyu-head-->"}
+# The longest a scene with a weather in it may be, by the still copy's estimate (still()), leaving room
+# under the engine's 131,072; and the fewest rows either of them is baked at to fit.
+STILL_BUDGET = 129_500
+OJOU_FLOOR, FEIYU_FLOOR = 190, 130
+
+# What falls in each season: its shape (None: a dot of snow), its colours, how far left it drifts while
+# it falls 900, and how much slower than a leaf.
+FALLING = {
+    "spring": ("M0 9C-6 4-7-5-2-9L0-6 2-9C7-5 6 4 0 9Z", ("#fffafc", "#ee78a6"), 980, 1),
+    "summer": ("M0-10C6-4 5 5 0 10C-5 5-6-4 0-10Z", ("#dcf2a6", "#6cb45a"), 980, 1),
+    "autumn": ("M0-9C5-4 5 4 0 9C-5 4-5-4 0-9Z", ("#ffb25e", "#e8682a"), 980, 1),
+    "winter": (None, ("#f8fbff",), 380, 1.6),
+}
+# Each season's tint over the sky and the sea (under the pair), by day and by night, as rectangles: a
+# colour, its opacity, and the rows it covers (fading in and out), if not all of them. Autumn has none.
+TINT = {
+    "spring": [("day", "#ffb6d0", .1, None), ("night", "#e0a6d6", .06, None)],
+    "summer": [("day", "#fffbea", .14, None), ("day", "#4aa8f0", .22, (470, 360)), ("night", "#3c78e0", .14, (470, 360))],
+    "autumn": [],
+    "winter": [("day", "#e8f0fc", .24, None), ("night", "#9cb4e8", .08, None)],
+}
+
+# 大小姐's frame is 284 by 420; she is drawn at most OJOU_ROWS pixels tall (fit() sets how many in each
+# season). Heights below are in the frame's rows.
 OJOU_ROWS = 205
+# How tall each row's strokes are: enough overlap that no background shows between rows, even
+# through a dark coat at a large size.
+ROW_WIDTH = 1.3
 NECK, WAIST, HEM = 156, 220, 404                  # where the head, the skirt and the feet begin
 OJOU_FACE = (132, 119, 48, 30)                    # the sharp face: an ellipse's centre and half sizes
 TUFT_BASE = 33                                    # the tuft on her head, above this row and left of the head
@@ -71,7 +111,7 @@ def in_tassel(rgb, x, y):
     return 180 <= x < 212 and TASSEL_TOP <= y < NECK and 30 <= h * 360 <= 55 and sat >= .45 and val >= .55
 
 
-# 大肥鱼's frame is 145 by 205; she is drawn FEIYU_ROWS pixels tall.
+# 大肥鱼's frame is 145 by 205; she is drawn at most FEIYU_ROWS pixels tall.
 FEIYU_ROWS = 140
 FEIYU_FACE = (88, 62, 28, 21)
 TAIL_ROOT = 38                                    # her whale tail: left of this column, from row 131 down
@@ -110,11 +150,12 @@ animation:steam 3.8s ease-out infinite}.s2{animation-delay:-1.9s}
 # Every sway is a sine from -a to +a and back: a shift (tx), a horizontal skew (kx) or a vertical one
 # (ky), each group giving its amplitude --a (in its pixels or degrees), half its period --t and its delay
 # --d. The easing is a sine's, so a skew and the shift of the band below it keep their edges together.
-SWAY = '''.tx,.kx,.ky{animation:var(--t) cubic-bezier(.37,0,.63,1) var(--d) infinite alternate}
+# Wind widens every sway by --w and makes it take --v as long, delays too, so the bands stay in step.
+SWAY = '''.tx,.kx,.ky{animation:calc(var(--t)*var(--v,1)) cubic-bezier(.37,0,.63,1) calc(var(--d)*var(--v,1)) infinite alternate}
 .tx{animation-name:tx}.kx{animation-name:kx}.ky{animation-name:ky}
-@keyframes tx{from{transform:translateX(calc(var(--a)*-1px))}to{transform:translateX(calc(var(--a)*1px))}}
-@keyframes kx{from{transform:skewX(calc(var(--a)*-1deg))}to{transform:skewX(calc(var(--a)*1deg))}}
-@keyframes ky{from{transform:skewY(calc(var(--a)*-1deg))}to{transform:skewY(calc(var(--a)*1deg))}}'''
+@keyframes tx{from{transform:translateX(calc(var(--a)*var(--w,1)*-1px))}to{transform:translateX(calc(var(--a)*var(--w,1)*1px))}}
+@keyframes kx{from{transform:skewX(calc(var(--a)*var(--w,1)*-1deg))}to{transform:skewX(calc(var(--a)*var(--w,1)*1deg))}}
+@keyframes ky{from{transform:skewY(calc(var(--a)*var(--w,1)*-1deg))}to{transform:skewY(calc(var(--a)*var(--w,1)*1deg))}}'''
 
 # The skirt's wave: its widest sway (in her drawn pixels) and where along the skirt it is widest, how
 # far it lags from waist to hem (radians), and its period.
@@ -155,10 +196,12 @@ HOP = '''.hop,.fysh{transform-box:fill-box;animation:3.2s infinite}
 BREATH = '''.breath{transform-box:fill-box;transform-origin:50% 100%;animation:breath 3.6s ease-in-out infinite}
 @keyframes breath{0%,100%{transform:none}50%{transform:scale(1.004,1.009)}}'''
 
+# What falls takes its period --t, delay --d and spin --r from its own style, each --v times as long in
+# the wind, which also blows it --w times as far aside.
 SCENERY = '''.glint{fill:#fff4dc}.sp{fill:#ffe1a0}.tw{stroke:#fff6ea;stroke-linecap:round}
-.pt{animation:fall 16s linear infinite}
-.spin{animation:spin 4s linear infinite;transform-box:fill-box;transform-origin:center}
-@keyframes fall{0%{transform:translate(0,0);opacity:0}6%{opacity:1}88%{opacity:1}100%{transform:translate(-980px,900px);opacity:0}}
+.pt{animation:fall calc(var(--t)*var(--v,1)) linear calc(var(--d)*var(--v,1)) infinite}
+.spin{fill:url(#petalG);animation:spin calc(var(--r)*var(--v,1)) linear infinite;transform-box:fill-box;transform-origin:center}
+@keyframes fall{0%{transform:translate(0,0);opacity:0}6%{opacity:1}88%{opacity:1}100%{transform:translate(calc(var(--w,1)*-980px),900px);opacity:0}}
 @keyframes spin{to{transform:rotate(360deg)}}
 .tw,.sp{animation:tw 4s ease-in-out infinite}.glint{animation:gl 3s ease-in-out infinite}
 .a1{animation-duration:2.7s;animation-delay:-1.1s}.a2{animation-duration:3.6s;animation-delay:-2.3s}
@@ -175,6 +218,13 @@ def style(*parts):
     return "<style>\n" + "\n".join(parts + (P.cast_css(),)) + "\n</style>"
 
 
+def season_css(season):
+    """The scenery's CSS for a season: how far its things drift as they fall, and snow's colour."""
+    shape, colours, drift, _ = FALLING[season]
+    css = SCENERY.replace("-980px", f"-{drift}px")
+    return css if shape else css + f"\n.pt circle{{fill:{colours[0]}}}"
+
+
 def svg_open():
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" style="{P.CAST_VARS}">'
 
@@ -189,32 +239,51 @@ def twinkling(markup, cls):
     return parts[0] + "".join(f'class="{cls} {beat()}"' + rest for rest in parts[1:])
 
 
-def petals():
-    """Petals falling from upper right to lower left; the plain markup holds each one mid-fall."""
+def petals(season):
+    """What falls in the season, from upper right to lower left: leaves or petals spinning, or snow; the
+    plain markup holds each one mid-fall."""
+    shape, _, drift, slow = FALLING[season]
     random.seed(23)
     out = []
     for _ in range(10):
         x0, y0 = random.uniform(500, 1750), random.uniform(-140, 260)
-        dur = random.uniform(13, 21)
+        dur = random.uniform(13, 21) * slow
         p = random.random()
         fade = p / .06 if p < .06 else (1 - p) / .12 if p > .88 else 1
         scale = random.uniform(.7, 1.25)
-        out.append(f'<g class="pt" style="animation-duration:{dur:.1f}s;animation-delay:{-p * dur:.1f}s" '
-                   f'transform="translate({-980 * p:.0f} {900 * p:.0f})" opacity="{fade:.2f}">'
-                   f'<g transform="translate({x0:.0f} {y0:.0f}) scale({scale:.2f})">'
-                   f'<path class="spin" style="animation-duration:{random.uniform(3, 6):.1f}s" '
-                   'd="M0 -9C5 -4 5 4 0 9C-5 4 -5 -4 0 -9Z" fill="url(#petalG)"/></g></g>')
+        spin = random.uniform(3, 6)
+        thing = (f'<g transform="translate({x0:.0f} {y0:.0f}) scale({scale:.2f})">'
+                 f'<path class="spin" style="--r:{spin:.1f}s" d="{shape}"/></g>' if shape else
+                 f'<circle cx="{x0:.0f}" cy="{y0:.0f}" r="{2.6 * scale:.1f}"/>')
+        opacity = f' opacity="{fade:.2f}"' if fade < 1 else ""
+        out.append(f'<g class="pt" style="--t:{dur:.1f}s;--d:{-p * dur:.1f}s" '
+                   f'transform="translate({-drift * p:.0f} {900 * p:.0f})"{opacity}>{thing}</g>')
     return "".join(out)
 
 
-def scenery():
+def tint(season):
+    """The season's tint over the sky and the sea."""
+    out = []
+    for cls, colour, opacity, rows in TINT[season]:
+        if rows is None:
+            out.append(f'<rect class="{cls}" width="1600" height="900" fill="{colour}" opacity="{P.f(opacity)}"/>')
+            continue
+        top, height = rows
+        out.append(f'<linearGradient id="t{cls}" x2="0" y2="1"><stop offset="0" stop-color="{colour}" stop-opacity="0"/>'
+                   f'<stop offset=".25" stop-color="{colour}"/><stop offset="1" stop-color="{colour}" stop-opacity="0"/>'
+                   f'</linearGradient><rect class="{cls}" y="{top}" width="1600" height="{height}" fill="url(#t{cls})" '
+                   f'opacity="{P.f(opacity)}"/>')
+    return "".join(out)
+
+
+def scenery(season):
     """Everything behind the pair."""
     random.seed(11)
     empty = Image.open(f"{P.SRC}/sheets/empty1.png").convert("RGB")
     sparkles = "".join(P.sparkle(x, y, r, "sp")
                        for x, y, r in [(560, 260, 9), (840, 180, 7), (1240, 150, 8), (420, 420, 6), (960, 340, 6), (1500, 120, 8)])
     return "".join([
-        P.DEFS,
+        P.defs(FALLING[season][1]),
         P.smooth_bg(empty, "day", "bgD", [(250, 500, 420, "#ffd2a0", .55), (1560, 430, 360, "#f08a4a", .28),
                                           (900, 160, 500, "#e9b6d6", .25), (300, 820, 420, "#5a3a44", .25)]),
         P.smooth_bg(P.night_grade(empty), "night", "bgN", [(250, 500, 360, "#ffe2c8", .28), (1560, 430, 320, "#c06a3a", .2),
@@ -224,8 +293,8 @@ def scenery():
         f'<g class="night">{P.stars("tw")}</g>',
         twinkling(P.glints(), "glint"),
         f'<g class="day">{twinkling(sparkles, "sp")}</g>',
-        petals(),
-        '<rect width="1600" height="900" fill="url(#vig)"/>',
+        tint(season),
+        petals(season),
     ])
 
 
@@ -265,9 +334,10 @@ def sharp_face(frame, palette, ellipse, extra, k):
     return face, covered
 
 
-def face_group(face, blink, k):
-    """The sharp face (frame pixels) inside a figure drawn in pixels k times as large."""
-    return (f'<g transform="translate(0 {P.f(.5 * k - .5)}) scale({P.f(k)})">' + P.layer(face) + blink + '</g>')
+def face_group(face, blink, k, marker):
+    """The sharp face (frame pixels) inside a figure drawn in pixels k times as large, and last the
+    marker for what a weather puts on the head, which so is drawn in the frame's pixels too."""
+    return (f'<g transform="translate(0 {P.f(.5 * k - .5)}) scale({P.f(k)})">' + P.layer(face) + blink + marker + '</g>')
 
 
 def fill_under(part, around):
@@ -311,11 +381,34 @@ def steam(k):
     return wisp(-2.5, "s1") + wisp(2.8, "s2")
 
 
-def ojou():
-    """大小姐: her markup inside a pixel group, and her width in cast units."""
+def outfit(name, season):
+    """A season's frames, aligned with the autumn ones; None where they are the autumn ones (autumn, and
+    any season whose clothes are not made yet)."""
+    path = f"{P.SRC}/frames/seasons/{name}_{season}.png"
+    return Image.open(path).convert("RGBA") if season != "autumn" and os.path.exists(path) else None
+
+
+def unchanged(new, old, k):
+    """Whether a pixel of a figure drawn k times the frame's size covers only frame pixels the new
+    clothes left as they were."""
+    if new is None:
+        return lambda p: True
+    changed = functools.reduce(ImageChops.lighter, ImageChops.difference(new, old).split()).load()
+    w, h = old.size
+
+    def test(p):
+        xs = range(math.floor(p[0] / k), min(math.ceil((p[0] + 1) / k), w))
+        ys = range(math.floor(p[1] / k), min(math.ceil((p[1] + 1) / k), h))
+        return not any(changed[x, y] for x in xs for y in ys)
+    return test
+
+
+@functools.lru_cache(maxsize=None)
+def ojou_reference(rows):
+    """大小姐's autumn frame at `rows`, baked on its own palette: every season tells her parts by it."""
     frame = Image.open(f"{P.SRC}/frames/hd_ojou_strip.png").convert("RGBA").crop((0, 0, 284, 420))
-    k = OJOU_ROWS / 420
-    small = frame.resize((round(284 * k), OJOU_ROWS), Image.LANCZOS)
+    k = rows / 420
+    small = frame.resize((round(284 * k), rows), Image.LANCZOS)
     at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
     px = small.load()
     gold = [(x, y) for x in range(small.width) for y in range(small.height)
@@ -323,17 +416,36 @@ def ojou():
     # The tassels' own two golds, light and dark, so they bake gold and not the hair's orange.
     shades = sorted((px[q][:3] for q in gold), key=sum)
     halves = (shades[:len(shades) // 2], shades[len(shades) // 2:])
-    palette = P.palette_of(small, 32) + [tuple(sum(c[i] for c in half) // len(half) for i in range(3)) for half in halves]
-    body = P.bake(small, palette)
+    golds = [tuple(sum(c[i] for c in half) // len(half) for i in range(3)) for half in halves]
+    return frame, small, gold, golds, P.bake(small, P.palette_of(small, 32) + golds)
+
+
+@functools.lru_cache(maxsize=None)
+def ojou(season, rows, colours=32):
+    """大小姐 in the season's clothes, `rows` tall on `colours` colours (and the tassels' two golds): her
+    markup inside a pixel group, and her width in cast units. Her parts are where they are in the autumn
+    frame; her hair, which sways, is only what is hair there and what the new clothes left as it was, so
+    their colours do not sway with it."""
+    frame, small0, gold, golds, body0 = ojou_reference(rows)
+    clothes = outfit("ojou", season)
+    if clothes is not None and clothes.size != frame.size:
+        raise SystemExit(f"frames/seasons/ojou_{season}.png is {clothes.size}, not {frame.size}")
+    k = rows / 420
+    small = small0 if clothes is None else clothes.resize(small0.size, Image.LANCZOS)
+    at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
+    same = unchanged(clothes, frame, k)
+    palette = P.palette_of(small, colours) + golds
+    body = body0 if clothes is None and colours == 32 else P.bake(small, palette)
     face, covered = sharp_face(frame, palette, OJOU_FACE, 12, k)
     row = lambda y: round(y * k)
     neck, waist, hem = row(NECK), row(WAIST), row(HEM)
     # Each part reaches a row under the part drawn after it, so their edges meet over paint, not over
     # the sea: the feet under the skirt, each strip under the next, the skirt under the torso, the
     # torso under the head and the head under the tuft's root.
-    tuft = {p: c for p, c in body.items() if in_tuft(*at(p))}
+    tuft = {p: c for p, c in body.items() if p in body0 and in_tuft(*at(p))}
     tassels = {p: body[p] for p in gold if p in body}
-    hair = {p: c for p, c in body.items() if neck - 1 <= p[1] < waist and is_hair(c, *at(p))}
+    hair = {p: c for p, c in body.items() if neck - 1 <= p[1] < waist and p in body0 and is_hair(body0[p], *at(p))
+            and same(p)}
     base, tassel_top, mid = row(TUFT_BASE), row(TASSEL_TOP), (neck + waist) // 2
     # Where the tassels and the hair move off, what lay beside them shows: under the tassels and the
     # hair's inner edge, the nearest other colour on the row.
@@ -360,23 +472,38 @@ def ojou():
         sway("kx", TILT[0], TILT[1], TILT[2], f"0 {neck - .5}px"), P.layer(head, covered),
         sway("kx", SWING[0], SWING[1], SWING[2], f"0 {tassel_top - .5}px"), P.layer(tassels), "</g>",
         sway("kx", BOB[0], BOB[1], BOB[2], f"0 {base - .5}px"), P.layer(tuft), "</g>",
-        face_group(face, blink, k), "</g></g>",
+        face_group(face, blink, k, MARKERS["ojouHead"]), "</g></g>",
     ])
-    return P.pixel_group(P.OJ_X, P.OJ_Y, P.OJ_H, small.size, inner, crisp=False), small.width * P.OJ_H / OJOU_ROWS
+    return P.pixel_group(P.OJ_X, P.OJ_Y, P.OJ_H, small.size, inner, crisp=False, width=ROW_WIDTH), small.width * P.OJ_H / rows
 
 
-def feiyu():
-    """大肥鱼: her markup inside a pixel group, and her width in cast units."""
+@functools.lru_cache(maxsize=None)
+def feiyu_reference(rows):
+    """大肥鱼's autumn strip, and her standing frame at `rows` baked on its own palette."""
     strip = Image.open(f"{P.SRC}/frames/feiyu3.png").convert("RGBA")
+    k = rows / 205
+    small = strip.crop((0, 0, 145, 205)).resize((round(145 * k), rows), Image.LANCZOS)
+    return strip, P.bake(small, P.palette_of(small, 32))
+
+
+@functools.lru_cache(maxsize=None)
+def feiyu(season, rows, colours=32):
+    """大肥鱼 in the season's clothes, `rows` tall on `colours` colours: her markup inside a pixel group,
+    and her width in cast units. Her tail and fin are where they are in the autumn frames."""
+    strip0, body0 = feiyu_reference(rows)
+    clothes = outfit("feiyu3", season)
+    if clothes is not None and clothes.size != strip0.size:
+        raise SystemExit(f"frames/seasons/feiyu3_{season}.png is {clothes.size}, not {strip0.size}")
+    strip = strip0 if clothes is None else clothes
     frame, flying = strip.crop((0, 0, 145, 205)), strip.crop((290, 0, 435, 205))
-    k = FEIYU_ROWS / 205
-    small = frame.resize((round(145 * k), FEIYU_ROWS), Image.LANCZOS)
-    palette = P.palette_of(small, 32)
-    body = P.bake(small, palette)
-    face, covered = sharp_face(frame, palette, FEIYU_FACE, 10, k)
+    k = rows / 205
+    small = frame.resize((round(145 * k), rows), Image.LANCZOS)
+    palette = P.palette_of(small, colours)
+    body = body0 if clothes is None and colours == 32 else P.bake(small, palette)
+    face, covered = sharp_face(strip0.crop((0, 0, 145, 205)), palette, FEIYU_FACE, 10, k)
     at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
-    tail = {p: c for p, c in body.items() if in_tail(*at(p))}
-    fin = {p: c for p, c in body.items() if in_fin(*at(p))}
+    tail = {p: c for p, c in body.items() if p in body0 and in_tail(*at(p))}
+    fin = {p: c for p, c in body.items() if p in body0 and in_fin(*at(p))}
     legs_top = round(LEGS * k)
     legs = {p: c for p, c in body.items() if p[1] >= legs_top}
     bent = {p: c for p, c in P.bake(flying.resize(small.size, Image.LANCZOS), palette).items() if p[1] >= legs_top}
@@ -391,9 +518,9 @@ def feiyu():
         f'<g class="legs">{P.layer(legs)}</g><g class="air" opacity="0">{P.layer(bent)}</g>',
         sway("ky", FLAP[0], FLAP[1], FLAP[2], f"{root}px 0"), P.layer(tail), "</g>",
         sway("kx", WAG[0], WAG[1], WAG[2], f"0 {fin_base - .5}px"), P.layer(fin), "</g>",
-        face_group(face, blink, k),
+        face_group(face, blink, k, MARKERS["feiyuHead"]),
     ])
-    return P.pixel_group(0, 513 - P.FY_H, P.FY_H, small.size, inner, crisp=False), small.width * P.FY_H / FEIYU_ROWS
+    return P.pixel_group(0, 513 - P.FY_H, P.FY_H, small.size, inner, crisp=False, width=ROW_WIDTH), small.width * P.FY_H / rows
 
 
 def is_skin(colour):
@@ -429,28 +556,86 @@ def closed_eyes(eyes, pixels, lash, cls):
     return f'<g class="blink {cls}" opacity="0">{"".join(out)}</g>'
 
 
-def build():
-    oj_markup, oj_w = ojou()
-    fy_markup, fy_w = feiyu()
-    css = style(SCENERY, SWAY, BLINK, STEAM, BREATH, HOP)
-    cast, colours = named_colours(f'<g class="breath">{oj_markup}</g><g class="hop">{fy_markup}</g>',
-                                  taken=set(re.findall(r"\.([A-Za-z][\w-]*)", css)))
+def build(season, rows, colours, taken):
+    """A season's scene with the pair `rows` tall (大小姐's, 大肥鱼's) on `colours` colours each, and every
+    marker in it once. `taken`: class names the weathers' CSS uses."""
+    oj_markup, oj_w = ojou(season, rows[0], colours)
+    fy_markup, fy_w = feiyu(season, rows[1], colours)
+    css = style(season_css(season), SWAY, BLINK, STEAM, BREATH, HOP)
+    cast, colour_css = named_colours(f'<g class="breath">{oj_markup}</g><g class="hop">{fy_markup}</g>',
+                                     taken=set(re.findall(r"\.([A-Za-z][\w-]*)", css)) | taken)
     return "".join([
-        svg_open(), css.replace("\n</style>", "\n" + colours + "\n</style>"), scenery(),
-        '<g class="castg">', shadows(oj_w, fy_w), cast, '</g></svg>',
+        svg_open(), css.replace("\n</style>", "\n" + colour_css + "\n" + MARKERS["style"] + "\n</style>"),
+        scenery(season), MARKERS["back"],
+        '<g class="castg">', shadows(oj_w, fy_w), cast, '</g>',
+        MARKERS["front"], '<rect width="1600" height="900" fill="url(#vig)"/></svg>',
     ])
 
 
+def compose(scene, pieces):
+    """A scene with a weather's pieces in at its markers, as the mod puts them."""
+    for key, marker in MARKERS.items():
+        scene = scene.replace(marker, pieces[key])
+    return scene
+
+
+def still(svg):
+    """How long the still copy the app writes under Reduce Motion comes to: every self-closing tag
+    spelled out and every colour written as rgb() (hooks/scenes.test.tsx estimates it the same way)."""
+    closings = sum(len(m.group(1)) + 3 for m in re.finditer(r"<([a-zA-Z]+)[^<>]*/>", svg))
+    return len(svg) + closings + 10 * len(re.findall(r"#[0-9a-fA-F]{6}\b", svg))
+
+
+def fit(season, weathers, taken):
+    """The season's scene at the most rows (both of them stepping down together, to their floors, and
+    then fewer colours) with which it and every weather's pieces in it fit the still budget."""
+    steps = OJOU_ROWS - OJOU_FLOOR
+    for colours in (32, 28, 24, 20):
+        for t in range(steps + 1):
+            rows = (OJOU_ROWS - t, FEIYU_ROWS - round(t * (FEIYU_ROWS - FEIYU_FLOOR) / steps))
+            scene = build(season, rows, colours, taken)
+            if max(still(compose(scene, pieces)) for pieces in weathers.values()) <= STILL_BUDGET:
+                return scene, rows, colours
+    raise SystemExit(f"{season}: no rows fit the budget")
+
+
+def snow_caps():
+    """The snow on each head, in their frames' pixels, on the grids they are drawn at in autumn."""
+    ojou_frame = Image.open(f"{P.SRC}/frames/hd_ojou_strip.png").convert("RGBA").crop((0, 0, 284, 420))
+    feiyu_frame = Image.open(f"{P.SRC}/frames/feiyu3.png").convert("RGBA").crop((0, 0, 145, 205))
+    return (W.snow_cap(ojou_frame, OJOU_ROWS, in_tuft, 70),
+            W.snow_cap(feiyu_frame, FEIYU_ROWS, lambda x, y: in_fin(x, y) or in_tail(x, y), 40))
+
+
 def main():
-    svg = build()
-    print(len(svg), "chars (the engine takes up to 131072)", "OVER" if len(svg) > 131072 else "")
+    weathers = W.weathers(*snow_caps())
+    for name, pieces in weathers.items():
+        size = sum(map(len, pieces.values()))
+        print(f"{name:7} pieces {size:5} chars", "OVER" if size > W.WEATHER_BUDGET else "")
+    taken = {name for pieces in weathers.values() for name in re.findall(r"\.([A-Za-z][\w-]*)", pieces["style"])}
+    scenes = {}
+    print(f"{'':8}" + "".join(f"{w:>16}" for w in WEATHERS))
+    for season in SEASONS:
+        scenes[season], rows, colours = fit(season, weathers, taken)
+        if rows != (OJOU_ROWS, FEIYU_ROWS):
+            raise SystemExit(f"{season}: baked at {rows[0]}/{rows[1]} rows, but the snow on the heads is laid on the "
+                             f"{OJOU_ROWS}/{FEIYU_ROWS} grid (snow_caps); lay it on each season's own grid first")
+        if any(scenes[season].count(marker) != 1 for marker in MARKERS.values()):
+            raise SystemExit(f"{season}: a marker is missing or doubled")
+        cells = [compose(scenes[season], weathers[w]) for w in WEATHERS]
+        print(f"{season:8}" + "".join(f"{len(c):>8}/{still(c):<7}" for c in cells),
+              f"rows {rows[0]}/{rows[1]}, {colours} colours")
+        if len(sys.argv) > 2:
+            for w, c in zip(WEATHERS, cells):
+                open(f"{sys.argv[2]}/{season}-{w}.svg", "w").write(c)
+    print("each cell: source / still copy (the budget is", STILL_BUDGET, "and the engine takes up to 131072)")
+    js = lambda value: json.dumps(value, ensure_ascii=False, indent=1)
     open(sys.argv[1], "w").write(
-        "// Generated by source/gen_backdrop.py: the backdrop, one vector SVG moving with CSS animation.\n"
-        "// Do not edit by hand; regenerate it instead.\n"
-        f"export const BACKDROP = {json.dumps(svg, ensure_ascii=False)}\n")
-    open(sys.argv[1].replace(".js", ".d.ts"), "w").write("/** The backdrop's SVG document. */\nexport declare const BACKDROP: string\n")
-    if len(sys.argv) > 2:
-        open(sys.argv[2], "w").write(svg)
+        "// Generated by source/gen_backdrop.py: the backdrop, one vector SVG moving with CSS animation, for\n"
+        "// each season, and what each weather puts in at the markers. Do not edit by hand; regenerate it.\n"
+        f"export const MARKERS = {js(MARKERS)}\n"
+        f"export const SCENES = {js(scenes)}\n"
+        f"export const WEATHER = {js(weathers)}\n")
 
 
 if __name__ == "__main__":

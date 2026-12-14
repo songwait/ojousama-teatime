@@ -1,22 +1,29 @@
-import type { EngineInterface, ThemeResult, ThemeSetArgs } from 'claude-code'
+import type { EngineInterface, ThemeResult, ThemeSetArgs, Timer } from 'claude-code'
 
 import { startDecor } from './decor.js'
 import { COLORS, setLook } from './look.js'
 import type { Who } from './talk.js'
 import { startVoice } from './voice.js'
+import {
+  isSeason, isWeather, nextBlock, type Season, SEASONS, sky, skyAt, type SkyChoice, type Weather, WEATHERS,
+} from './weather.js'
 
-// What /ojou and the settings pane change: the look, where the pair stands, the side stage, the leaves,
-// the decorations and the voice. Each action stores its choice, applies it and answers one line.
+// What /ojou and the settings pane change: the look, the season and the weather, where the pair stands,
+// the side stage, the leaves, the decorations and the voice. Each action stores its choice, applies it
+// and answers one line.
 
 export type Look = 'live' | 'off'
 
 const DEFAULT_LOOK: Look = 'live'
 
 // Where the pair stands, as window percentages: move = left edge (share of the width), size = height
-// (share of the height). Both ride in the scene's name, so a change is a new scene the app has to draw
-// afresh, and the backdrop's render hook reads them back from the name.
+// (share of the height), then the season and the weather. All ride in the scene's name, so a change is
+// a new scene the app has to draw afresh, and the backdrop's render hook reads them back from the name.
+// A name without the sky (an earlier version's) shows the sky of now.
 const SCENE_PREFIX = 'ojou-seaside'
-export const SCENE_NAME = /^ojou-seaside-m(\d+)-s(\d+)$/
+export const SCENE_NAME = new RegExp(
+  `^${SCENE_PREFIX}-m(\\d+)-s(\\d+)(?:-(${SEASONS.join('|')})-(${WEATHERS.join('|')}))?$`,
+)
 export const MOVE_RANGE = [0, 85] as const
 export const SIZE_RANGE = [5, 80] as const
 
@@ -25,8 +32,26 @@ export const SIZE_RANGE = [5, 80] as const
 export const STAGE_PANE = 'ojou-stage'
 export const STAGE_TITLE = '大小姐和大肥鱼'
 
+export const SEASON_NAMES: Record<Season, string> = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' }
+export const WEATHER_NAMES: Record<Weather, string> = {
+  clear: '晴', cloudy: '多云', windy: '大风', rain: '雨', snow: '雪', fog: '雾',
+}
+
 /** The choices as last read or set; what the backdrop and the settings pane draw from. */
-export const settings = { look: DEFAULT_LOOK as Look, move: 22, size: 20, pane: false, leaves: true, voice: false }
+export const settings = {
+  look: DEFAULT_LOOK as Look,
+  season: 'auto' as SkyChoice['season'],
+  weather: 'auto' as SkyChoice['weather'],
+  move: 22,
+  size: 20,
+  pane: false,
+  leaves: true,
+  voice: false,
+}
+
+/** Whether the theme up now is ours: another mod's theme, or a clear, replaces it (register.tsx watches
+ * both), and then a new block leaves the window to it. */
+export const themeState = { isOurs: false }
 
 function isLook(value: unknown): value is Look {
   return value === 'live' || value === 'off'
@@ -39,8 +64,12 @@ function numberOr(value: unknown, fallback: number): number {
 /** Reads every choice from the store (an earlier version's look falls back to the seaside). */
 export async function loadSettings($: EngineInterface): Promise<void> {
   const look = await $.store.get('look')
+  const season = await $.store.get('season')
+  const weather = await $.store.get('weather')
 
   settings.look = isLook(look) ? look : DEFAULT_LOOK
+  settings.season = isSeason(season) ? season : 'auto'
+  settings.weather = isWeather(weather) ? weather : 'auto'
   settings.move = numberOr(await $.store.get('move'), 22)
   settings.size = numberOr(await $.store.get('size'), 20)
   settings.pane = (await $.store.get('pane')) === true
@@ -51,7 +80,10 @@ export async function loadSettings($: EngineInterface): Promise<void> {
 function liveTheme(): ThemeSetArgs {
   return {
     colors: COLORS,
-    backdrop: { scene: `${SCENE_PREFIX}-m${settings.move}-s${settings.size}`, glass: { blur: 14, opacity: 0.6 } },
+    backdrop: {
+      scene: `${SCENE_PREFIX}-m${settings.move}-s${settings.size}-${sky.season}-${sky.weather}`,
+      glass: { blur: 14, opacity: 0.6 },
+    },
   }
 }
 
@@ -64,7 +96,11 @@ export async function applyLook(
   $: EngineInterface,
 ): Promise<{ set: ThemeResult; dropped: string[] } | { refused: string }> {
   try {
-    return await setLook($, liveTheme())
+    const result = await setLook($, liveTheme())
+
+    themeState.isOurs = true
+
+    return result
   } catch (error) {
     return { refused: error instanceof Error ? error.message : String(error) }
   }
@@ -80,6 +116,7 @@ export async function chooseLook($: EngineInterface, look: Look): Promise<string
 
   if (look === 'off') {
     await $.theme.clear()
+    themeState.isOurs = false
 
     return '皮肤已关闭。/ojou live 可以再打开。'
   }
@@ -112,6 +149,66 @@ export async function placePair($: EngineInterface, which: 'move' | 'size', valu
   }
 
   // A new scene name makes the app draw the backdrop again with the new placement.
+  const theme = await applyLook($)
+
+  return 'refused' in theme ? refusedText(theme.refused) : done
+}
+
+// The clock's time; a host that answers none (a test without a clock) leaves the machine's.
+async function timeOf($: EngineInterface): Promise<number> {
+  return $.clock.now().catch(() => Date.now())
+}
+
+let skyTimer: Timer | undefined
+
+/** Works out the sky from the choices and the time, and again as the next three-hour block starts (a
+ * month starts on one too); true when it changed. */
+export async function watchSky($: EngineInterface): Promise<boolean> {
+  const now = await timeOf($)
+  const next = skyAt(new Date(now), settings)
+  const isChanged = next.season !== sky.season || next.weather !== sky.weather
+
+  Object.assign(sky, next)
+  skyTimer?.cancel()
+  skyTimer = $.clock.after(nextBlock(new Date(now)).getTime() - now, () => void turnSky($))
+
+  return isChanged
+}
+
+// A new block: a changed sky is a new scene name, which the app draws afresh.
+async function turnSky($: EngineInterface): Promise<void> {
+  if (!(await watchSky($))) {
+    return
+  }
+
+  if (settings.look === 'live' && themeState.isOurs) {
+    await applyLook($)
+  }
+
+  $.ui.invalidate('ui.render')
+}
+
+/** Fixes the season or the weather, or with `auto` lets the date pick it again. */
+export async function chooseSky<K extends keyof SkyChoice>(
+  $: EngineInterface,
+  which: K,
+  choice: SkyChoice[K],
+): Promise<string> {
+  Object.assign(settings, { [which]: choice })
+  await $.store.set(which, choice)
+  await watchSky($)
+  $.ui.invalidate('ui.render')
+
+  const shown = which === 'season' ? `${SEASON_NAMES[sky.season]}天` : WEATHER_NAMES[sky.weather]
+  const done =
+    choice === 'auto'
+      ? `${which === 'season' ? '季节改回按月份，现在是' : '天气改回每三小时随季节变，现在：'}${shown}。`
+      : `${which === 'season' ? '季节' : '天气'}定为${shown}。/ojou ${which} auto 改回自动。`
+
+  if (settings.look !== 'live') {
+    return `${done}打开皮肤后生效：/ojou live`
+  }
+
   const theme = await applyLook($)
 
   return 'refused' in theme ? refusedText(theme.refused) : done

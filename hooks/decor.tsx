@@ -2,11 +2,12 @@ import type { On } from 'claude-code'
 
 import { FEIYU_AVATAR, OJOU_AVATAR } from './mini.js'
 import { faceFor, firstLine, idleWord, lineAfter, workingLine } from './talk.js'
+import { sky } from './weather.js'
 
 // The chat decorations: avatars with a name and a kaomoji above messages, who is busy on the working
 // line, the two heads with a line of talk above the prompt, a word after the hint line, and a status
-// line. What they say follows the replies and the time of day (talk.ts). /ojou deco turns them on and
-// off together.
+// line. What they say follows the replies, the time of day and the backdrop's sky (talk.ts). /ojou deco
+// turns them on and off together.
 
 // What the working line says beside the engine's own words, by what the turn is doing.
 const SPIN_WORDS: Record<string, string> = {
@@ -23,7 +24,7 @@ const AVATAR = 28
 const PERSON_ORIGINS = ['composer', 'sdk', 'bridge']
 const HEAD = 20
 
-export const decor = { isOn: true, turns: 0, line: firstLine(new Date()) }
+export const decor = { isOn: true, turns: 0, line: firstLine(new Date(), sky) }
 
 function statusText(): string {
   return `大小姐 × 大肥鱼 · 这次陪你 ${decor.turns} 轮`
@@ -37,7 +38,7 @@ export async function startDecor($: {
   decor.isOn = (await $.store.get('deco')) !== false
 
   if (decor.turns === 0) {
-    decor.line = firstLine(new Date())
+    decor.line = firstLine(new Date(), sky)
   }
 
   $.ui.status(decor.isOn ? statusText() : undefined)
@@ -46,7 +47,7 @@ export async function startDecor($: {
 export function registerDecor(on: On): void {
   on('turn.complete', ($, e, next) => {
     decor.turns += 1
-    decor.line = lineAfter(e, new Date(), decor.turns)
+    decor.line = lineAfter(e, new Date(), decor.turns, sky)
 
     if (decor.isOn) {
       $.ui.status(statusText())
@@ -133,7 +134,7 @@ export function registerDecor(on: On): void {
       return next(e)
     }
 
-    const word = e.props.isWorking ? HINT_WORDS.working : e.props.isDraft ? HINT_WORDS.draft : idleWord(new Date())
+    const word = e.props.isWorking ? HINT_WORDS.working : e.props.isDraft ? HINT_WORDS.draft : idleWord(new Date(), sky)
 
     if (e.surface === 'terminal') {
       return next({ ...e, props: { ...e.props, tail: ` · ${word}` } })

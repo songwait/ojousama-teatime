@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { lineAfter } from './talk.js'
-import { engineText, type Mod, PLUGIN, RUN, SCROLL, START, stubs } from './test-kit.js'
+import { engineText, type Mod, PLUGIN, RUN, SCROLL, SKY, START, stubs } from './test-kit.js'
 
 // The chat decorations: the avatars with a name and a kaomoji over messages, the working line, the
 // band above the prompt, and /ojou deco.
@@ -122,7 +122,7 @@ test('the band shows the two heads, a line that follows the last reply, and yiel
 
   expect(drawn).toContain('"alt":"大肥鱼"')
   expect(drawn).toContain('"alt":"大小姐"')
-  expect(drawn).toContain(lineAfter({ reason: 'answer', answer }, new Date(), 1))
+  expect(drawn).toContain(lineAfter({ reason: 'answer', answer }, new Date(), 1, SKY))
   await ui.unmount()
 
   const survey = await $.ui.mount(band(false, true))

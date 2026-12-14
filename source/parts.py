@@ -115,13 +115,14 @@ def bake(im, palette, keep=lambda x, y: True, smooth=300, reach=22, alpha_min=14
     return out
 
 
-def pixel_group(x, y, h_units, size, inner, crisp=True):
+def pixel_group(x, y, h_units, size, inner, crisp=True, width=1.08):
     """Pixel strokes (one unit per pixel) placed at x, y and scaled to h_units tall. Crisp edges keep hard
-    pixels, but at a scale between whole pixels they make rows uneven; smoothed, the rows stay even."""
+    pixels, but at a scale between whole pixels they make rows uneven; smoothed, the rows stay even. Each
+    row's strokes are `width` tall: past 1, neighbouring rows overlap and close the seam between them."""
     s = h_units / size[1]
     edges = ' shape-rendering="crispEdges"' if crisp else ''
     return (f'<g transform="translate({f(x)} {f(y)}) scale({f(s)})"><g transform="translate(0 .5)" fill="none" '
-            f'stroke-width="1.08"{edges}>{inner}</g></g>')
+            f'stroke-width="{f(width)}"{edges}>{inner}</g></g>')
 
 
 def cast_css():
@@ -235,3 +236,8 @@ DEFS = '''<defs>
 <linearGradient id="petalG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb25e"/><stop offset="1" stop-color="#e8682a"/></linearGradient>
 <radialGradient id="vig" cx=".5" cy=".5" r=".75"><stop offset=".6" stop-color="#2a1424" stop-opacity="0"/><stop offset="1" stop-color="#2a1424" stop-opacity=".22"/></radialGradient>
 </defs>'''
+
+
+def defs(petal=("#ffb25e", "#e8682a")):
+    """The backdrop's gradients; `petal` is the two colours of what falls in its season."""
+    return DEFS.replace("#ffb25e", petal[0]).replace("#e8682a", petal[-1])

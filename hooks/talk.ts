@@ -1,7 +1,10 @@
 // What the two of them say and how they look: a mood read off a message's words, a kaomoji for each
 // character and mood, the line above the prompt after a turn and while one runs, greetings, what each
-// says when clicked, and words that follow the time of day, the weekday, the season and a few dates.
-// All plain functions of their input, so a redraw or a test gets the same answer.
+// says when clicked, and words that follow the time of day, the weekday, the season and its clothes,
+// the weather and a few dates. All plain functions of their input, so a redraw or a test gets the same
+// answer.
+
+import { type Season, seasonOf, type Sky, type Weather } from './weather.js'
 
 export type Mood = 'fret' | 'proud' | 'curious' | 'happy' | 'calm'
 
@@ -120,16 +123,13 @@ export function dayPart(hour: number): DayPart {
   return hour < 5 ? 'late' : hour < 11 ? 'morning' : hour < 14 ? 'noon' : hour < 18 ? 'afternoon' : 'evening'
 }
 
-type Season = 'spring' | 'summer' | 'autumn' | 'winter'
-
-function seasonOf(now: Date): Season {
-  const month = now.getMonth() + 1
-
-  return month <= 2 || month === 12 ? 'winter' : month <= 5 ? 'spring' : month <= 8 ? 'summer' : 'autumn'
-}
-
 function dayOf(now: Date): string {
   return `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
+}
+
+/** The sky when none is given: the season by the month, and clear. */
+function clearSky(now: Date): Sky {
+  return { season: seasonOf(now), weather: 'clear' }
 }
 
 export const TIME_LINES: Record<DayPart, readonly string[]> = {
@@ -184,7 +184,7 @@ const WEEKDAY_LINES: Record<number, readonly string[]> = {
   5: ['大肥鱼：周五啦！周末想吃什么？', '大小姐：周五了，收尾的活别留到下周。'],
 }
 
-const SEASON_LINES: Record<Season, readonly string[]> = {
+export const SEASON_LINES: Record<Season, readonly string[]> = {
   winter: [
     '大小姐：天冷，手暖了再敲键盘。',
     '大肥鱼：冬天的热米饭最幸福了！',
@@ -209,6 +209,83 @@ const SEASON_LINES: Record<Season, readonly string[]> = {
     '大小姐：秋高气爽，正好把旧代码收拾干净。',
     '大肥鱼：落叶好多，我来扫！',
   ],
+}
+
+// What they say of the season's clothes: new ones in spring, summer and 大小姐's winter coat; the maple
+// dress in autumn; 大肥鱼's fur-trimmed clothes all winter.
+export const OUTFIT_LINES: Record<Season, readonly string[]> = {
+  spring: [
+    '大小姐：春装是新做的……不许盯着看。',
+    '大肥鱼：大小姐的裙子绣了樱花！转一圈嘛～',
+    '大肥鱼：我的新开衫是白米饭的颜色！',
+  ],
+  summer: [
+    '大小姐：白裙子不能沾饭粒。听见了吗，大肥鱼。',
+    '大肥鱼：换上水手服啦！鲸鱼船长报到！',
+    '大肥鱼：大小姐对着海照了好久，在看缎带歪没歪！',
+  ],
+  autumn: [
+    '大肥鱼：大小姐裙子上的枫叶，比树上的还红！',
+    '大肥鱼：落下来的叶子，是不是从大小姐裙子上掉的？',
+  ],
+  winter: [
+    '大小姐：大衣穿上了，茶还是要捧在手里。',
+    '大肥鱼：大小姐的毛领看着好软，借我蹭一下嘛～',
+    '大肥鱼：我这身本来就是冬装！毛边、绒球，暖乎乎～',
+  ],
+}
+
+// What they say of the weather; a clear sky is left to the time of day.
+type Spoken = Exclude<Weather, 'clear'>
+
+export const WEATHER_LINES: Record<Spoken, readonly string[]> = {
+  cloudy: [
+    '大肥鱼：那朵云像一碗饭！旁边那朵像两碗！',
+    '大小姐：阴天也好，司康不会被晒软。',
+    '大肥鱼：太阳躲进云里啦，是不是也去吃饭了？',
+    '大小姐：要下不下的天，和跑不完的测试一样磨人。',
+  ],
+  windy: [
+    '大肥鱼：风好大！鲸鱼帽要飞走啦！',
+    '大小姐：……头发乱了。你什么都没看见。',
+    '大小姐：裙摆压好了。风再大，茶也不能洒。',
+    '大肥鱼：风往大小姐那边吹，我的饭香全送过去啦～',
+    '大肥鱼：大小姐的流苏转成小风车啦！',
+  ],
+  rain: [
+    '大肥鱼：下雨啦！鲸鱼最喜欢下雨天！',
+    '大小姐：雨天的红茶，要泡浓一点。',
+    '大肥鱼：伞是我插的！就歪了一点点～',
+    '大小姐：雨打在伞上，比键盘声好听。',
+    '大小姐：靠过来，伞没那么大。……别误会。',
+    '大肥鱼：司康我藏在伞底下啦，一块都没淋湿！',
+  ],
+  snow: [
+    '大肥鱼：下雪啦！像天上在撒白米饭！',
+    '大肥鱼：大小姐头发上落了雪，像撒了一层糖霜～',
+    '大肥鱼：我要堆一个鲸鱼雪人！尾巴要翘起来！',
+    '大小姐：说句话都冒白气……去加件衣服，这是命令。',
+    '大肥鱼：大小姐，接住！……啊，雪球掉进茶杯里了。',
+    '大小姐：雪停之前哪儿也别去，陪本小姐喝茶。',
+  ],
+  fog: [
+    '大肥鱼：雾好大，大小姐你还在吗？……闻到茶香了，在！',
+    '大肥鱼：这雾像刚揭锅的蒸汽……我又饿了。',
+    '大小姐：雾会散的。问题也是。',
+    '大小姐：雾里别乱走，本小姐可不去找你。',
+    '大肥鱼：我把鲸鱼帽的灯打开啦！……骗你的，没有灯。',
+  ],
+}
+
+// One calm turn and one greeting in this many speak of the weather: rain, snow, wind and fog often,
+// clouds now and then.
+const WEATHER_EVERY: Record<Spoken, number> = { cloudy: 6, windy: 3, rain: 3, snow: 3, fog: 3 }
+
+// Rain, snow and fog hide the sun, the moon and the stars: lines about them wait for a clearer sky.
+const SKY_WORDS = /太阳|月亮|星星/
+
+function underSky(list: readonly string[], weather: Weather): readonly string[] {
+  return weather === 'rain' || weather === 'snow' || weather === 'fog' ? list.filter(line => !SKY_WORDS.test(line)) : list
 }
 
 // A few dates, by month and day.
@@ -393,28 +470,34 @@ function isWeekend(now: Date): boolean {
   return now.getDay() === 0 || now.getDay() === 6
 }
 
-// A line for the moment: on a marked date every other one is the date's; one in three is about the
-// weekday, the weekend or the season; the rest about the time of day.
-function timeLine(now: Date, index: number): string {
+// The `n`th line for the moment: on a marked date every other one is the date's; one in three is about
+// the weekday, the weekend, the season or its clothes; the rest about the time of day.
+function timeLine(now: Date, n: number, sky: Sky): string {
   const day = dayOf(now)
   const onDate = dateLines(now)
 
-  if (onDate !== undefined && index % 2 === 0) {
-    return pick(onDate, index / 2)
+  if (onDate !== undefined && n % 2 === 0) {
+    return pick(onDate, n / 2)
   }
 
-  if (index % 3 === 1) {
+  if (n % 3 === 2) {
     const week = isWeekend(now) ? WEEKEND_LINES : WEEKDAY_LINES[now.getDay()] ?? []
 
-    return inTurn([...week, ...SEASON_LINES[seasonOf(now)]], index, day)
+    return inTurn([...week, ...SEASON_LINES[sky.season], ...OUTFIT_LINES[sky.season]], Math.floor(n / 3), day)
   }
 
-  return inTurn(TIME_LINES[dayPart(now.getHours())], index, day)
+  // Counted over the time of day's own turns, so they run through its whole list.
+  return inTurn(underSky(TIME_LINES[dayPart(now.getHours())], sky.weather), n - Math.floor(n / 3), day)
 }
 
 /** The line above the prompt once a turn has ended: by how it ended, what the reply says and what it
- * is about, and otherwise by the moment. `count` is the turns so far. */
-export function lineAfter(turn: { reason: string; answer: string }, now: Date, count: number): string {
+ * is about, and otherwise by the weather and the moment. `count` is the turns so far. */
+export function lineAfter(
+  turn: { reason: string; answer: string },
+  now: Date,
+  count: number,
+  sky: Sky = clearSky(now),
+): string {
   const day = dayOf(now)
 
   if (turn.reason === 'aborted') {
@@ -456,15 +539,26 @@ export function lineAfter(turn: { reason: string; answer: string }, now: Date, c
     return inTurn(LONG_LINES, count, day)
   }
 
-  // Late at night every other calm turn says so; otherwise one in three speaks to the moment.
-  const isTimely = dayPart(now.getHours()) === 'late' ? count % 2 === 0 : count % 3 === 0
+  // The weather now and then, counted from 1 over its own turns: the first line had the first.
+  if (sky.weather !== 'clear' && count % WEATHER_EVERY[sky.weather] === 1) {
+    return inTurn(WEATHER_LINES[sky.weather], Math.floor(count / WEATHER_EVERY[sky.weather]) + 1, day)
+  }
 
-  return isTimely ? timeLine(now, count) : inTurn(CALM_LINES, count, day)
+  // Late at night every other calm turn says so; otherwise one in three speaks to the moment.
+  const isLate = dayPart(now.getHours()) === 'late'
+  const isTimely = isLate ? count % 2 === 0 : count % 3 === 0
+
+  return isTimely ? timeLine(now, isLate ? count / 2 : count / 3, sky) : inTurn(CALM_LINES, count, day)
 }
 
-/** The line above the prompt before the first turn. */
-export function firstLine(now: Date): string {
-  return timeLine(now, 0)
+/** The line above the prompt before the first turn: a marked date's, else the weather's unless the sky
+ * is clear, else the moment's. */
+export function firstLine(now: Date, sky: Sky = clearSky(now)): string {
+  if (sky.weather !== 'clear' && dateLines(now) === undefined) {
+    return inTurn(WEATHER_LINES[sky.weather], 0, dayOf(now))
+  }
+
+  return timeLine(now, 0, sky)
 }
 
 export const GREETINGS: Record<DayPart, readonly string[]> = {
@@ -500,20 +594,26 @@ export const GREETINGS: Record<DayPart, readonly string[]> = {
   ],
 }
 
-/** The toast when the skin opens: on a marked date most often its own words, at the weekend now and
- * then the weekend's, otherwise by the time of day. `index` picks among the lines. */
-export function greeting(now: Date, index: number): string {
+/** The toast when the skin opens: on a marked date two in three its own words; now and then the
+ * weather's unless the sky is clear; one in three the weekend's, or on a weekday the season's clothes;
+ * otherwise by the time of day, leaving out the sun and the stars when they are hidden. `index` picks
+ * among the lines. */
+export function greeting(now: Date, index: number, sky: Sky = clearSky(now)): string {
   const onDate = dateLines(now)
 
-  if (onDate !== undefined && index % 3 !== 2) {
+  if (onDate !== undefined && index % 3 !== 1) {
     return pick(onDate, index)
   }
 
-  if (isWeekend(now) && index % 3 === 2) {
-    return pick(WEEKEND_LINES, index)
+  if (sky.weather !== 'clear' && index % WEATHER_EVERY[sky.weather] === 1) {
+    return pick(WEATHER_LINES[sky.weather], Math.floor(index / WEATHER_EVERY[sky.weather]))
   }
 
-  return pick(GREETINGS[dayPart(now.getHours())], index)
+  if (index % 3 === 2) {
+    return pick(isWeekend(now) ? WEEKEND_LINES : OUTFIT_LINES[sky.season], Math.floor(index / 3))
+  }
+
+  return pick(underSky(GREETINGS[dayPart(now.getHours())], sky.weather), index)
 }
 
 // What each says when clicked in the backdrop; clicked on and on, something else at every fifth click.
@@ -562,7 +662,22 @@ export const IDLE_WORDS: Record<DayPart, readonly string[]> = {
   evening: ['大小姐在喝茶', '大肥鱼在吃晚饭', '大小姐在吹海风'],
 }
 
-/** The word after the hint under an idle, empty prompt: a new one every twenty minutes. */
-export function idleWord(now: Date): string {
-  return pick(IDLE_WORDS[dayPart(now.getHours())], now.getHours() * 3 + Math.floor(now.getMinutes() / 20))
+export const IDLE_WEATHER_WORDS: Record<Spoken, readonly string[]> = {
+  cloudy: ['大肥鱼在给云起名字', '大小姐在等太阳'],
+  windy: ['大小姐在压着裙摆', '大肥鱼在按住帽子', '大小姐在理头发'],
+  rain: ['大小姐在听雨', '大肥鱼在扶伞', '大肥鱼在踩水坑'],
+  snow: ['大肥鱼在堆雪人', '大小姐在掸雪', '大肥鱼在接雪花'],
+  fog: ['大小姐在雾里喝茶', '大肥鱼在找大小姐'],
+}
+
+/** The word after the hint under an idle, empty prompt: a new one every twenty minutes, every other
+ * one of the weather's unless the sky is clear. */
+export function idleWord(now: Date, sky: Sky = clearSky(now)): string {
+  const slot = now.getHours() * 3 + Math.floor(now.getMinutes() / 20)
+
+  if (sky.weather !== 'clear' && slot % 2 === 0) {
+    return pick(IDLE_WEATHER_WORDS[sky.weather], slot / 2)
+  }
+
+  return pick(underSky(IDLE_WORDS[dayPart(now.getHours())], sky.weather), slot)
 }

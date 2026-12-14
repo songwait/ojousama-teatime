@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { PANE, PLUGIN, sceneOf, START, stubs } from './test-kit.js'
+import { PANE, PLUGIN, sceneName, sceneOf, SKY, START, stubs } from './test-kit.js'
 
 // The settings pane: a button for every choice, the current one marked, and each press doing what the
 // matching /ojou command does.
@@ -21,11 +21,18 @@ test('the pane has a button for every choice and marks the current ones', async 
   const keys = (await ui.findAll({ type: 'Button' })).map(button => button.key)
 
   expect(keys).toEqual([
-    'look-live', 'look-off', 'leaves-on', 'leaves-off', 'move-down', 'move-up', 'size-down', 'size-up',
+    'look-live', 'look-off',
+    'season-auto', 'season-spring', 'season-summer', 'season-autumn', 'season-winter',
+    'weather-auto', 'weather-clear', 'weather-cloudy', 'weather-windy', 'weather-rain', 'weather-snow', 'weather-fog',
+    'leaves-on', 'leaves-off', 'move-down', 'move-up', 'size-down', 'size-up',
     'pane-on', 'pane-off', 'deco-on', 'deco-off', 'voice-on', 'voice-off',
   ])
-  expect((await ui.find({ type: 'Button', key: 'look-live' }))?.props?.variant).toBe('primary')
-  expect((await ui.find({ type: 'Button', key: 'voice-off' }))?.props?.variant).toBe('primary')
+
+  for (const key of ['look-live', 'season-auto', 'weather-auto', 'voice-off']) {
+    expect((await ui.find({ type: 'Button', key }))?.props?.variant).toBe('primary')
+  }
+
+  expect(JSON.stringify(await ui.drawn())).toContain('现在是秋天')
   await ui.unmount()
 })
 
@@ -42,7 +49,23 @@ test('a press stores the choice, applies it, says so, and the pane marks it', as
 
   await $.ui.press({ plugin: PLUGIN, key: 'move-up' })
   expect(store.get('move')).toBe(27)
-  expect(sceneOf(sets.at(-1))).toBe('ojou-seaside-m27-s20')
+  expect(sceneOf(sets.at(-1))).toBe(sceneName(27, 20))
+
+  await $.ui.press({ plugin: PLUGIN, key: 'weather-snow' })
+  expect(store.get('weather')).toBe('snow')
+  expect(sceneOf(sets.at(-1))).toBe(sceneName(27, 20, { season: SKY.season, weather: 'snow' }))
+  expect(await variantOf('weather-snow')).toBe('primary')
+  expect(await variantOf('weather-auto')).toBe('secondary')
+
+  await $.ui.press({ plugin: PLUGIN, key: 'season-summer' })
+  expect(store.get('season')).toBe('summer')
+  expect(sceneOf(sets.at(-1))).toBe(sceneName(27, 20, { season: 'summer', weather: 'snow' }))
+  expect(JSON.stringify(await ui.drawn())).toContain('现在是夏天，雪')
+
+  await $.ui.press({ plugin: PLUGIN, key: 'season-auto' })
+  await $.ui.press({ plugin: PLUGIN, key: 'weather-auto' })
+  expect(store.get('season')).toBe('auto')
+  expect(sceneOf(sets.at(-1))).toBe(sceneName(27, 20))
 
   await $.ui.press({ plugin: PLUGIN, key: 'size-down' })
   expect(store.get('size')).toBe(15)

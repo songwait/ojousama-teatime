@@ -1,7 +1,10 @@
-import type { TestBody } from 'claude-code/testing'
+import { mock, type TestBody } from 'claude-code/testing'
 
-// What the tests share: the engine's answers stubbed with a store in a Map, a theme that records each
-// set, and the toasts and opened panes kept for a look afterwards.
+import { type Sky, skyAt } from './weather.js'
+
+// What the tests share: the engine's answers stubbed with a store in a Map, a clock that moves only when
+// a test moves it, a theme that records each set, and the toasts and opened panes kept for a look
+// afterwards.
 
 export const PLUGIN = 'ojousama-teatime'
 export const RUN = { origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }
@@ -13,8 +16,21 @@ export const PANE = { isFocused: false, bodyColumns: 40, placement: 'dock' as co
 export type Mod = Parameters<TestBody>[0]
 export type Engine = Parameters<TestBody>[1]
 
-/** Stubs the engine beneath the mod. `refuse`: attributes theme.set throws on, as an older build does. */
-export function stubs(on: Engine, stored: Record<string, unknown> = {}, refuse: string[] = []) {
+/** Where the stubbed clock starts: an autumn afternoon, local time. */
+export const NOW = new Date(2026, 9, 15, 16, 30).getTime()
+
+/** The sky at NOW, with neither the season nor the weather fixed. */
+export const SKY: Sky = skyAt(new Date(NOW), { season: 'auto', weather: 'auto' })
+
+/** The scene name for a placement under a sky. */
+export function sceneName(move: number, size: number, sky: Sky = SKY): string {
+  return `ojou-seaside-m${move}-s${size}-${sky.season}-${sky.weather}`
+}
+
+/** Stubs the engine beneath the mod. `refuse`: attributes theme.set throws on, as an older build does;
+ * `now`: where the clock starts. */
+export function stubs(on: Engine, stored: Record<string, unknown> = {}, refuse: string[] = [], now = NOW) {
+  const clock = mock.clock(on, { now })
   const store = new Map<string, unknown>(Object.entries(stored))
   const sets: Record<string, unknown>[] = []
   const toasts: string[] = []
@@ -59,7 +75,7 @@ export function stubs(on: Engine, stored: Record<string, unknown> = {}, refuse: 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
 
-  return { store, sets, toasts, opened, cleared: () => cleared }
+  return { clock, store, sets, toasts, opened, cleared: () => cleared }
 }
 
 /** The engine's own drawing beneath a hook: a Text with what the site carries. */
