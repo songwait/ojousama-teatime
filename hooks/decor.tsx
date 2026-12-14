@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 
 import { FEIYU_AVATAR, OJOU_AVATAR } from './mini.js'
-import { faceFor, firstLine, idleWord, lineAfter, WORKING_LINE } from './talk.js'
+import { faceFor, firstLine, idleWord, lineAfter, workingLine } from './talk.js'
 
 // The chat decorations: avatars with a name and a kaomoji above messages, who is busy on the working
 // line, the two heads with a line of talk above the prompt, a word after the hint line, and a status
@@ -150,7 +150,7 @@ export function registerDecor(on: On): void {
       return next(e)
     }
 
-    const line = e.props.isWorking ? WORKING_LINE : decor.line
+    const line = e.props.isWorking ? workingLine(decor.turns) : decor.line
 
     if (e.surface === 'terminal') {
       const { Text } = $.ui.resolve(e)

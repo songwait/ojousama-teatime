@@ -109,7 +109,7 @@ export const register: Register = on => {
       if ('refused' in theme) {
         $.ui.toast(refusedText(theme.refused))
       } else if (theme.set.isDrawn) {
-        $.ui.toast(greeting(new Date(), Math.floor(Math.random() * 6)))
+        $.ui.toast(greeting(new Date(), Math.floor(Math.random() * 60)))
       }
     }
 
