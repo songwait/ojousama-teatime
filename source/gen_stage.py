@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The stage for the side pane: a portrait seaside at dusk (night in dark mode) with the two of them,
-animated with SMIL, which runs in a framed SVG in a pane (it does not run in the backdrop).
+animated with SMIL, which runs in a framed SVG in a pane. Both are baked from the full-resolution
+frames and drawn with smoothed edges; 大小姐's four frames cross-fade.
 
 usage: gen_stage.py <out.js> [<preview dir>]
 """
@@ -86,13 +87,16 @@ STYLE = '''<style>
 
 def build():
     random.seed(5)
-    oj_shared, oj_layers, oj_size = G.frames([f"{G.SRC}/pixel/ojou_{i}.png" for i in (1, 2, 3, 4)], snap=130)
-    fy_shared, (fy_s, fy_q), fy_size = G.frames([f"{G.SRC}/pixel/feiyu_{i}.png" for i in (1, 2)])
+    oj_frames, oj_size = G.hd_frames("frames/hd_ojou_strip.png", 284, 420, 4, rows=150, colours=32)
+    oj_shared, oj_layers = G.split_frames(oj_frames, snap=130)
+    fy_frames, fy_size = G.hd_frames("frames/feiyu3.png", 145, 205, 3, rows=90, colours=24)
+    fy_shared, (fy_s, fy_q) = G.split_frames(fy_frames[:2], snap=100)
 
-    kt = "0;0.25;0.5;0.75"
-    pattern = ["1;0;0;0", "0;1;0;0", "0;0;1;0", "0;0;0;1"]
-    oj = "".join(f'<g opacity="{1 if i == 0 else 0}">{discrete("opacity", pattern[i], kt, "1.6s")}{layer}</g>'
-                 for i, layer in enumerate(oj_layers))
+    # Centre, sway right, centre, sway left, each fading into the next.
+    fades = [("1;1;0;0;1", "0;0.22;0.28;0.94;1"), ("0;0;1;1;0;0", "0;0.22;0.28;0.47;0.53;1"),
+             ("0;0;1;1;0;0", "0;0.47;0.53;0.72;0.78;1"), ("0;0;1;1;0", "0;0.72;0.78;0.94;1")]
+    oj = "".join(f'<g opacity="{1 if i == 0 else 0}"><animate attributeName="opacity" values="{values}" keyTimes="{times}" '
+                 f'dur="2.4s" {LOOP}/>{layer}</g>' for i, (layer, (values, times)) in enumerate(zip(oj_layers, fades)))
     hkt = "0;0.047;0.094;0.141;0.188;0.235"
     hop = discrete("transform", "0 0;0 -16;0 0;0 -16;0 0;0 0", hkt, "3.2s", tag="animateTransform", extra='type="translate" ')
     stand = '<g opacity="1">' + discrete("opacity", "0;1;0;1;0;1", hkt, "3.2s") + fy_s + '</g>'
@@ -134,8 +138,8 @@ def build():
         # the two of them
         f'<ellipse cx="{OJ_X + oj_w / 2:.0f}" cy="{FEET - 4}" rx="70" ry="10" fill="url(#shadowG)"/>',
         f'<ellipse cx="{FY_X + fy_w / 2 + 4:.0f}" cy="{FEET - 4}" rx="48" ry="8" fill="url(#shadowG)"/>',
-        G.pixel_group(OJ_X, FEET - OJ_H, OJ_H, oj_size, oj_shared + oj),
-        '<g>' + hop + G.pixel_group(FY_X, FEET - FY_H, FY_H, fy_size, fy_shared + stand + squash) + '</g>',
+        G.pixel_group(OJ_X, FEET - OJ_H, OJ_H, oj_size, oj_shared + oj, crisp=False),
+        '<g>' + hop + G.pixel_group(FY_X, FEET - FY_H, FY_H, fy_size, fy_shared + stand + squash, crisp=False) + '</g>',
         petals(),
         bubble(FY_X + fy_w / 2 + 8, FEET - FY_H - 2, 150, "大小姐，吃饭啦！", 3),
         bubble(OJ_X + oj_w / 2 + 6, FEET - OJ_H + 8, 112, "……就一口。", 11),

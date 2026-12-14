@@ -17,7 +17,7 @@ under the colours painted after it.
 | `hd_lock.py` | Locks the head and props across full-resolution frames (exported from the `*.src.aseprite` files as `hd_<name>_<n>.png`) and packs a strip |
 | `pixel_svg.py`, `parts.py` | Shared pieces: pixels to SVG paths, the backdrop's placement CSS, drawing helpers |
 | `gen_backdrop.py` | Writes `hooks/backdrop.js`: the backdrop moving with CSS (大小姐 at 170 rows in four cross-fading frames, 大肥鱼 at 100 rows, both baked from `frames/`) |
-| `gen_stage.py` | Writes `hooks/stage.js`: the side pane's portrait stage, animated with SMIL |
+| `gen_stage.py` | Writes `hooks/stage.js`: the side pane's portrait stage, animated with SMIL, the pair baked from the full-resolution frames (大小姐 150 rows, four cross-fading frames; 大肥鱼 90 rows) with smoothed edges |
 | `gen_mini.py` | Writes `hooks/mini.js`: the two avatars |
 
 ## Regenerating
