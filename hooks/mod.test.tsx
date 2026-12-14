@@ -347,3 +347,37 @@ describe('the name tag beside each avatar', () => {
     expect(await faces($, 'AssistantMessage', '好的，表格在下面。')).toEqual(reply)
   })
 })
+
+test("a streaming reply keeps its kaomoji while its text grows", async ($, on) => {
+  stubs(on)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  await $.session.start(START)
+
+  const faceAt = async (text: string) => {
+    const ui = await $.ui.mount({
+      plugin: 'ojousama-teatime',
+      component: 'AssistantMessage',
+      surface: 'desktop',
+      props: { text, isFirstOfReply: true },
+    })
+    const texts = (await ui.findAll({ type: 'Text' })).map(node => node.text ?? '')
+
+    await ui.unmount()
+
+    return texts.find(text => /[(（].+[)）]/.test(text))
+  }
+
+  const chunks = ['大', '大小姐：', '大小姐：本小姐看过了，', '大小姐：本小姐看过了，测试都通过。']
+  const faces = []
+
+  for (const chunk of chunks) {
+    faces.push(await faceAt(chunk))
+  }
+
+  expect(new Set(faces).size).toBe(1)
+  expect(faces[0]).not.toBe(undefined)
+})

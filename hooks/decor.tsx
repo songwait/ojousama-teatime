@@ -34,14 +34,49 @@ const HINT_WORDS = { working: '大肥鱼跑腿中', draft: '大小姐在听', id
 const OJOU_FACES = ['(￣ー￣)', '( ˘ω˘ )', '(｀・ω・´)', '(￣︶￣)', '( •̀ ω •́ )✧', '(〃▽〃)', '(・ω<)☆', '(￣▽￣)ノ☕', '( ´ ▽ ` )ﾉ']
 const FEIYU_FACES = ['(≧▽≦)', 'ヾ(≧▽≦*)o', '(๑•̀ㅂ•́)و✧', '٩(ˊᗜˋ*)و', '(ノ>ω<)ノ', '(*^▽^*)', '＼(^o^)／', 'o(*≧▽≦)ツ🍚', "(〃'▽'〃)"]
 
+// A streaming reply's text grows chunk by chunk: one that extends a text seen lately keeps its kaomoji.
+const GROWING_MS = 30_000
+const SEEN_MAX = 400
+const seen = new Map<string, { face: string; at: number }>()
+
 function faceFor(faces: readonly string[], text: string): string {
+  if (text.trim() === '') {
+    return ''
+  }
+
+  const now = Date.now()
+  const known = seen.get(text)
+
+  if (known !== undefined) {
+    known.at = now
+
+    return known.face
+  }
+
+  let grown = ''
+
+  for (const [earlier, entry] of seen) {
+    if (earlier.length > grown.length && now - entry.at < GROWING_MS && faces.includes(entry.face) && text.startsWith(earlier)) {
+      grown = earlier
+    }
+  }
+
   let hash = 0
 
   for (const ch of text) {
     hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) | 0
   }
 
-  return faces[Math.abs(hash) % faces.length] ?? faces[0]!
+  const face = seen.get(grown)?.face ?? faces[Math.abs(hash) % faces.length] ?? faces[0]!
+
+  seen.delete(grown)
+  seen.set(text, { face, at: now })
+
+  if (seen.size > SEEN_MAX) {
+    seen.delete(seen.keys().next().value ?? '')
+  }
+
+  return face
 }
 
 const AVATAR = 28
