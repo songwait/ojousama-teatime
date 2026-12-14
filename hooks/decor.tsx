@@ -33,7 +33,6 @@ const HINT_WORDS = { working: '大肥鱼跑腿中', draft: '大小姐在听', id
 const AVATAR = 28
 const PERSON_ORIGINS = ['composer', 'sdk', 'bridge']
 const HEAD = 20
-const BLANK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'
 
 export const decor = { isOn: true, turns: 0, line: 0 }
 
@@ -62,9 +61,10 @@ export function registerDecor(on: On): void {
     return next(e)
   })
 
-  // 大小姐 beside Claude's replies (first block of each), a spacer keeps later blocks aligned.
+  // 大小姐 above the first block of each reply. The block keeps the row's full width: beside the
+  // avatar, a wide table propped it open and was cut off instead of scrolling.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (!decor.isOn || e.surface === 'terminal') {
+    if (!decor.isOn || e.surface === 'terminal' || !e.props.isFirstOfReply) {
       return next(e)
     }
 
@@ -72,20 +72,16 @@ export function registerDecor(on: On): void {
     const body = await next(e)
 
     return (
-      <Box flexDirection="row" alignItems="flex-start" gap={1}>
-        {e.props.isFirstOfReply ? (
+      <Box flexDirection="column" gap="xs">
+        <Box flexDirection="row">
           <Svg source={OJOU_AVATAR} width={AVATAR} height={AVATAR} alt="大小姐" />
-        ) : (
-          <Svg source={BLANK} width={AVATAR} height={1} alt=" " />
-        )}
-        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-          {body}
         </Box>
+        {body}
       </Box>
     )
   })
 
-  // 大肥鱼 beside what the person sends. The desktop app hands the person's prompts over as the SDK
+  // 大肥鱼 above what the person sends. The desktop app hands the person's prompts over as the SDK
   // host (`sdk`), the terminal as `composer`, a phone as `bridge`; rows stored before origins were
   // stamped read `unclassified`. Notifications and other sessions' or agents' messages get none.
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
@@ -100,15 +96,13 @@ export function registerDecor(on: On): void {
     const { Box, Svg } = $.ui.resolve(e)
     const body = await next(e)
 
-    // The column takes the whole row (flexGrow) and keeps the bubble at its right edge. Sized to its
-    // content instead, it gave the app's bubble no width to measure against: the text wrapped early
-    // and only came right once a hover redrew the bubble.
+    // The message keeps the row's full width and the app's own placing of its bubble.
     return (
-      <Box flexDirection="row" alignItems="flex-start" gap={1}>
-        <Box flexDirection="column" alignItems="flex-end" flexGrow={1} flexShrink={1}>
-          {body}
+      <Box flexDirection="column" gap="xs">
+        <Box flexDirection="row" justifyContent="flex-end">
+          <Svg source={FEIYU_AVATAR} width={AVATAR} height={AVATAR} alt="大肥鱼" />
         </Box>
-        <Svg source={FEIYU_AVATAR} width={AVATAR} height={AVATAR} alt="大肥鱼" />
+        {body}
       </Box>
     )
   })

@@ -245,3 +245,72 @@ describe('the chat decorations', () => {
     await reply.unmount()
   })
 })
+
+describe('wide content in a message', () => {
+  // A row beside the avatar propped the message open to a wide table's width, so the table was cut
+  // off instead of scrolling: the message stays a full-width child of a column, never in a row.
+  const engineNode = (on: Engine) =>
+    on('ui.render', ($, e) => {
+      const { Text } = $.ui.resolve(e)
+
+      return <Text>engine</Text>
+    })
+
+  type Node = { type: string; props?: Record<string, unknown>; children?: Node[] }
+
+  // The Boxes from the root down to the engine's node.
+  function aboveEngine(node: Node, path: Node[] = []): Node[] | undefined {
+    if (node.type === 'Text' && JSON.stringify(node).includes('engine')) {
+      return path
+    }
+
+    return (node.children ?? []).map(child => aboveEngine(child, [...path, node])).find(found => found !== undefined)
+  }
+
+  const inRow = (path: Node[] | undefined) => (path ?? []).some(node => node.props?.flexDirection === 'row')
+
+  test("a reply's first block sits under 大小姐 in a column, and later blocks are left as they are", async ($, on) => {
+    stubs(on)
+    engineNode(on)
+    await $.session.start(START)
+
+    const first = await $.ui.mount({
+      plugin: 'ojousama-teatime',
+      component: 'AssistantMessage',
+      surface: 'desktop',
+      props: { text: '| a | b |', isFirstOfReply: true },
+    })
+    const firstPath = aboveEngine((await first.drawn()) as Node)
+
+    expect(firstPath?.length).toBe(1)
+    expect(inRow(firstPath)).toBe(false)
+    await first.unmount()
+
+    const later = await $.ui.mount({
+      plugin: 'ojousama-teatime',
+      component: 'AssistantMessage',
+      surface: 'desktop',
+      props: { text: '| a | b |', isFirstOfReply: false },
+    })
+    expect(await later.find({ type: 'Svg' })).toBe(undefined)
+    await later.unmount()
+  })
+
+  test("the person's message sits under 大肥鱼 in a column", async ($, on) => {
+    stubs(on)
+    engineNode(on)
+    await $.session.start(START)
+
+    const mine = await $.ui.mount({
+      plugin: 'ojousama-teatime',
+      component: 'UserMessage',
+      surface: 'desktop',
+      props: { text: '| a | b |', origin: { kind: 'sdk' }, isExpanded: false },
+    })
+    const minePath = aboveEngine((await mine.drawn()) as Node)
+
+    expect(minePath?.length).toBe(1)
+    expect(inRow(minePath)).toBe(false)
+    await mine.unmount()
+  })
+})
