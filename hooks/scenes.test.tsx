@@ -48,6 +48,8 @@ test('the still copy written under Reduce Motion fits too, and shows the pair at
   const moving = source.match(/<(g|path) class="(blink|air|steam)[^"]*"[^>]*>/g) ?? []
 
   expect(source.length + closings + 10 * colours < 131072).toBe(true)
+  // Every swaying part has something in it to sway.
+  expect(source).not.toMatch(/<g class="(tx|kx|ky)"[^>]*><\/g>/)
   expect(moving.length).toBe(5)
   expect(moving.every(tag => tag.includes('opacity="0"'))).toBe(true)
   await ui.unmount()

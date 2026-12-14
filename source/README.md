@@ -53,4 +53,4 @@ Each SVG must stay under 131,072 characters (the app's limit for one `Svg`); the
   only adds the leaves.
 - When a backdrop is shown still (reduced motion, or held still), the app writes its markup out again
   (tags spelled out, colours as `rgb()`), and leaves it out past 131,072 characters. The backdrop's
-  rewrite comes to about 126,500 (`hooks/scenes.test.tsx` estimates it).
+  rewrite comes to about 127,300 (`hooks/scenes.test.tsx` estimates it).

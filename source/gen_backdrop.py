@@ -64,9 +64,11 @@ def is_hair(colour, x, y):
         x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in NOT_HAIR)
 
 
-def in_tassel(colour, x, y):
-    h, sat, val = hue(colour)
-    return 180 <= x < 212 and TASSEL_TOP <= y < NECK and 34 < h <= 55 and sat >= .45 and val >= .55
+def in_tassel(rgb, x, y):
+    """Whether a pixel, by its colour before baking, is of the gold tassels: the palette has no gold of
+    its own, so they are told from the hair before the colours are chosen."""
+    h, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+    return 180 <= x < 212 and TASSEL_TOP <= y < NECK and 30 <= h * 360 <= 55 and sat >= .45 and val >= .55
 
 
 # 大肥鱼's frame is 145 by 205; she is drawn FEIYU_ROWS pixels tall.
@@ -103,7 +105,7 @@ BLINK = '''.blink,.lid{animation:blink 9.2s infinite}.lid{animation-name:lid}
 # Steam curls up from her cup and fades.
 STEAM = '''.steam{fill:none;stroke:#fffaf2;stroke-linecap:round;transform-box:fill-box;transform-origin:50% 100%;
 animation:steam 3.8s ease-out infinite}.s2{animation-delay:-1.9s}
-@keyframes steam{0%{opacity:0;transform:translateY(3px) scaleY(.5)}35%{opacity:.6}100%{opacity:0;transform:translateY(-6px) scaleY(1.15)}}'''
+@keyframes steam{0%{opacity:0;transform:translateY(4px) scaleY(.5)}30%{opacity:.85}100%{opacity:0;transform:translateY(-10px) scaleY(1.2)}}'''
 
 # Every sway is a sine from -a to +a and back: a shift (tx), a horizontal skew (kx) or a vertical one
 # (ky), each group giving its amplitude --a (in its pixels or degrees), half its period --t and its delay
@@ -126,7 +128,7 @@ BOB = (5, 3.2, 2.2)
 # Her hair beside her body bows out and back between the neck and the waist with the breeze (its widest
 # in her drawn pixels), and the tassels swing from their tops a beat behind her head (degrees).
 HAIR = (1.1, WAVE_SECONDS, -.5)
-SWING = (5, 3.2, 2.6)
+SWING = (12, 3.2, 2.6)
 # 大肥鱼's tail and fin, in degrees, with periods and lags.
 FLAP = (6, 1.6, 0)
 WAG = (10, 1.6, 1.4)
@@ -304,9 +306,9 @@ def bowing(hair, neck, mid, waist):
 def steam(k):
     """Two wisps over her cup, in her drawn pixels."""
     x, y = CUP[0] * k, CUP[1] * k
-    wisp = lambda dx, cls: (f'<path class="steam {cls}" stroke-width=".7" opacity="0" '
-                            f'd="M{P.f(x + dx)} {P.f(y - 1)}c-1.6 -2 1.6 -3.4 0 -5.4s1.4 -3.4 0 -5.4"/>')
-    return wisp(-2, "s1") + wisp(2.4, "s2")
+    wisp = lambda dx, cls: (f'<path class="steam {cls}" stroke-width="2" opacity="0" '
+                            f'd="M{P.f(x + dx)} {P.f(y - 1)}c-2.4 -3 2.4 -5 0 -8s2.2 -5 0 -8"/>')
+    return wisp(-2.5, "s1") + wisp(2.8, "s2")
 
 
 def ojou():
@@ -314,7 +316,14 @@ def ojou():
     frame = Image.open(f"{P.SRC}/frames/hd_ojou_strip.png").convert("RGBA").crop((0, 0, 284, 420))
     k = OJOU_ROWS / 420
     small = frame.resize((round(284 * k), OJOU_ROWS), Image.LANCZOS)
-    palette = P.palette_of(small, 32)
+    at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
+    px = small.load()
+    gold = [(x, y) for x in range(small.width) for y in range(small.height)
+            if px[x, y][3] >= 140 and in_tassel(px[x, y][:3], *at((x, y)))]
+    # The tassels' own two golds, light and dark, so they bake gold and not the hair's orange.
+    shades = sorted((px[q][:3] for q in gold), key=sum)
+    halves = (shades[:len(shades) // 2], shades[len(shades) // 2:])
+    palette = P.palette_of(small, 32) + [tuple(sum(c[i] for c in half) // len(half) for i in range(3)) for half in halves]
     body = P.bake(small, palette)
     face, covered = sharp_face(frame, palette, OJOU_FACE, 12, k)
     row = lambda y: round(y * k)
@@ -322,9 +331,8 @@ def ojou():
     # Each part reaches a row under the part drawn after it, so their edges meet over paint, not over
     # the sea: the feet under the skirt, each strip under the next, the skirt under the torso, the
     # torso under the head and the head under the tuft's root.
-    at = lambda p: ((p[0] + .5) / k, (p[1] + .5) / k)
     tuft = {p: c for p, c in body.items() if in_tuft(*at(p))}
-    tassels = {p: c for p, c in body.items() if in_tassel(c, *at(p))}
+    tassels = {p: body[p] for p in gold if p in body}
     hair = {p: c for p, c in body.items() if neck - 1 <= p[1] < waist and is_hair(c, *at(p))}
     base, tassel_top, mid = row(TUFT_BASE), row(TASSEL_TOP), (neck + waist) // 2
     # Where the tassels and the hair move off, what lay beside them shows: under the tassels and the
