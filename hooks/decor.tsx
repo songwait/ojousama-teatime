@@ -1,23 +1,12 @@
 import type { On } from 'claude-code'
 
 import { FEIYU_AVATAR, OJOU_AVATAR } from './mini.js'
+import { faceFor, firstLine, idleWord, lineAfter, WORKING_LINE } from './talk.js'
 
-// The chat decorations: avatars with a name and a kaomoji above messages, who is busy on the working line, the two heads with
-// a line of talk above the prompt, a word after the hint line, and a status line. /ojou deco turns them
-// on and off together.
-
-const LINES = [
-  '大肥鱼：大小姐，饭盛好啦！',
-  '大小姐：……再改完这一处就去吃。',
-  '大肥鱼：这个 bug 交给我！',
-  '大小姐：测试跑过了，才算做完。',
-  '大肥鱼：今天也要吃饱饱再写代码～',
-  '大小姐：别忘了提交。',
-  '大肥鱼：大小姐，你的茶要凉啦。',
-  '大小姐：想清楚再动手，不急。',
-]
-
-const WORKING_LINE = '大肥鱼：在跑了在跑了……'
+// The chat decorations: avatars with a name and a kaomoji above messages, who is busy on the working
+// line, the two heads with a line of talk above the prompt, a word after the hint line, and a status
+// line. What they say follows the replies and the time of day (talk.ts). /ojou deco turns them on and
+// off together.
 
 // What the working line says beside the engine's own words, by what the turn is doing.
 const SPIN_WORDS: Record<string, string> = {
@@ -28,62 +17,13 @@ const SPIN_WORDS: Record<string, string> = {
   'tool-input': '大肥鱼在干活',
 }
 
-const HINT_WORDS = { working: '大肥鱼跑腿中', draft: '大小姐在听', idle: '大小姐在喝茶' }
-
-// Beside each avatar: the name and a kaomoji, picked by the message's text so a redraw keeps it.
-const OJOU_FACES = ['(￣ー￣)', '( ˘ω˘ )', '(｀・ω・´)', '(￣︶￣)', '( •̀ ω •́ )✧', '(〃▽〃)', '(・ω<)☆', '(￣▽￣)ノ☕', '( ´ ▽ ` )ﾉ']
-const FEIYU_FACES = ['(≧▽≦)', 'ヾ(≧▽≦*)o', '(๑•̀ㅂ•́)و✧', '٩(ˊᗜˋ*)و', '(ノ>ω<)ノ', '(*^▽^*)', '＼(^o^)／', 'o(*≧▽≦)ツ🍚', "(〃'▽'〃)"]
-
-// A streaming reply's text grows chunk by chunk: one that extends a text seen lately keeps its kaomoji.
-const GROWING_MS = 30_000
-const SEEN_MAX = 400
-const seen = new Map<string, { face: string; at: number }>()
-
-function faceFor(faces: readonly string[], text: string): string {
-  if (text.trim() === '') {
-    return ''
-  }
-
-  const now = Date.now()
-  const known = seen.get(text)
-
-  if (known !== undefined) {
-    known.at = now
-
-    return known.face
-  }
-
-  let grown = ''
-
-  for (const [earlier, entry] of seen) {
-    if (earlier.length > grown.length && now - entry.at < GROWING_MS && faces.includes(entry.face) && text.startsWith(earlier)) {
-      grown = earlier
-    }
-  }
-
-  let hash = 0
-
-  for (const ch of text) {
-    hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) | 0
-  }
-
-  const face = seen.get(grown)?.face ?? faces[Math.abs(hash) % faces.length] ?? faces[0]!
-
-  seen.delete(grown)
-  seen.set(text, { face, at: now })
-
-  if (seen.size > SEEN_MAX) {
-    seen.delete(seen.keys().next().value ?? '')
-  }
-
-  return face
-}
+const HINT_WORDS = { working: '大肥鱼跑腿中', draft: '大小姐在听' }
 
 const AVATAR = 28
 const PERSON_ORIGINS = ['composer', 'sdk', 'bridge']
 const HEAD = 20
 
-export const decor = { isOn: true, turns: 0, line: 0 }
+export const decor = { isOn: true, turns: 0, line: firstLine(new Date()) }
 
 function statusText(): string {
   return `大小姐 × 大肥鱼 · 这次陪你 ${decor.turns} 轮`
@@ -95,13 +35,18 @@ export async function startDecor($: {
   ui: { status: (text: string | undefined) => void }
 }): Promise<void> {
   decor.isOn = (await $.store.get('deco')) !== false
+
+  if (decor.turns === 0) {
+    decor.line = firstLine(new Date())
+  }
+
   $.ui.status(decor.isOn ? statusText() : undefined)
 }
 
 export function registerDecor(on: On): void {
   on('turn.complete', ($, e, next) => {
     decor.turns += 1
-    decor.line = (decor.line + 1) % LINES.length
+    decor.line = lineAfter(e, new Date(), decor.turns)
 
     if (decor.isOn) {
       $.ui.status(statusText())
@@ -125,7 +70,7 @@ export function registerDecor(on: On): void {
         <Box flexDirection="row" alignItems="center" gap="xs">
           <Svg source={OJOU_AVATAR} width={AVATAR} height={AVATAR} alt="大小姐" />
           <Text size="footnote" weight="semibold">大小姐</Text>
-          <Text size="footnote" dimColor>{faceFor(OJOU_FACES, e.props.text)}</Text>
+          <Text size="footnote" dimColor>{faceFor('ojou', e.props.text)}</Text>
         </Box>
         {body}
       </Box>
@@ -151,7 +96,7 @@ export function registerDecor(on: On): void {
     return (
       <Box flexDirection="column" gap="xs">
         <Box flexDirection="row" justifyContent="flex-end" alignItems="center" gap="xs">
-          <Text size="footnote" dimColor>{faceFor(FEIYU_FACES, e.props.text)}</Text>
+          <Text size="footnote" dimColor>{faceFor('feiyu', e.props.text)}</Text>
           <Text size="footnote" weight="semibold">大肥鱼</Text>
           <Svg source={FEIYU_AVATAR} width={AVATAR} height={AVATAR} alt="大肥鱼" />
         </Box>
@@ -188,7 +133,7 @@ export function registerDecor(on: On): void {
       return next(e)
     }
 
-    const word = e.props.isWorking ? HINT_WORDS.working : e.props.isDraft ? HINT_WORDS.draft : HINT_WORDS.idle
+    const word = e.props.isWorking ? HINT_WORDS.working : e.props.isDraft ? HINT_WORDS.draft : idleWord(new Date())
 
     if (e.surface === 'terminal') {
       return next({ ...e, props: { ...e.props, tail: ` · ${word}` } })
@@ -199,13 +144,13 @@ export function registerDecor(on: On): void {
     return next({ ...e, props: { ...e.props, hint } })
   })
 
-  // The band above the prompt: the two heads and a line of talk that changes every turn.
+  // The band above the prompt: the two heads and a line of talk, new after every turn.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (!decor.isOn || e.props.hasSurvey) {
       return next(e)
     }
 
-    const line = e.props.isWorking ? WORKING_LINE : (LINES[decor.line % LINES.length] ?? LINES[0]!)
+    const line = e.props.isWorking ? WORKING_LINE : decor.line
 
     if (e.surface === 'terminal') {
       const { Text } = $.ui.resolve(e)

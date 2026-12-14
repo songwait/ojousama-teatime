@@ -4,6 +4,7 @@ import { BACKDROP } from './backdrop.js'
 import { registerDecor, startDecor } from './decor.js'
 import { COLOR_PROBLEMS, COLORS, setLook } from './look.js'
 import { STAGE } from './stage.js'
+import { greeting } from './talk.js'
 import { registerVoice, startVoice } from './voice.js'
 
 // 大小姐的下午茶 (ojousama-teatime): a fan-made skin of Claude 大小姐 and DeepSeek 大肥鱼.
@@ -89,14 +90,6 @@ const ALIASES: Record<string, Look> = {
   off: 'off', 关: 'off', 关闭: 'off',
 }
 
-const GREETINGS = [
-  '大肥鱼：大小姐，饭盛好啦！今天也一起写代码吧～',
-  '大小姐：……今天也请多指教。',
-  '大肥鱼：有 bug 先吃口饭，吃饱了再修！',
-  '大小姐：别熬太晚，本小姐会担心的。',
-  '大肥鱼：大小姐的茶，和我的饭，都热着呢。',
-]
-
 function isLook(value: unknown): value is Look {
   return value === 'live' || value === 'off'
 }
@@ -156,7 +149,7 @@ export const register: Register = on => {
       if ('refused' in theme) {
         $.ui.toast(refusedText(theme.refused))
       } else if (theme.set.isDrawn) {
-        $.ui.toast(GREETINGS[Math.floor(Math.random() * GREETINGS.length)] ?? GREETINGS[0]!)
+        $.ui.toast(greeting(new Date(), Math.floor(Math.random() * 6)))
       }
     }
 

@@ -348,7 +348,7 @@ describe('the name tag beside each avatar', () => {
   })
 })
 
-test("a streaming reply keeps its kaomoji while its text grows", async ($, on) => {
+test("a streaming reply's kaomoji waits until the text says enough, then stays as it grows", async ($, on) => {
   stubs(on)
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -371,13 +371,14 @@ test("a streaming reply keeps its kaomoji while its text grows", async ($, on) =
     return texts.find(text => /[(（].+[)）]/.test(text))
   }
 
-  const chunks = ['大', '大小姐：', '大小姐：本小姐看过了，', '大小姐：本小姐看过了，测试都通过。']
+  const chunks = ['大', '大小姐：测试', '大小姐：测试都通过了，本小姐一个个看过', '大小姐：测试都通过了，本小姐一个个看过了。']
   const faces = []
 
   for (const chunk of chunks) {
     faces.push(await faceAt(chunk))
   }
 
-  expect(new Set(faces).size).toBe(1)
-  expect(faces[0]).not.toBe(undefined)
+  expect(faces.slice(0, 2)).toEqual([undefined, undefined])
+  expect(new Set(faces.slice(2)).size).toBe(1)
+  expect(faces[2]).not.toBe(undefined)
 })
