@@ -67,6 +67,54 @@ def hd_frames(strip, frame_w, frame_h, count, rows, colours, alpha_min=140):
     return out, (w, rows)
 
 
+def palette_of(im, colours):
+    """An RGBA picture's `colours` main colours (median cut over its opaque pixels), as RGB triples."""
+    flat = Image.new("RGB", im.size, (0, 0, 0))
+    flat.paste(im, (0, 0), im.getchannel("A"))
+    pal = flat.quantize(colors=colours, method=Image.MEDIANCUT, dither=Image.NONE).getpalette()[:colours * 3]
+    return [tuple(pal[i:i + 3]) for i in range(0, len(pal), 3)]
+
+
+def bake(im, palette, keep=lambda x, y: True, smooth=300, reach=22, alpha_min=140):
+    """An RGBA picture -> {(x, y): '#rrggbb'} on `palette`, for the opaque pixels `keep` lets through.
+
+    Each pixel takes a palette colour within `reach` of its own (the nearest if none is), chosen along
+    its row so the row changes colour as seldom as it can: a change costs `smooth`, a colour its squared
+    distance. Rows of fewer changes draw as fewer, longer strokes; the reach keeps sharp edges sharp."""
+    px, w, h = im.load(), im.width, im.height
+    out = {}
+    for y in range(h):
+        xs = [x for x in range(w) if px[x, y][3] >= alpha_min and keep(x, y)]
+        spans = []
+        for x in xs:
+            if spans and x == spans[-1][-1] + 1:
+                spans[-1].append(x)
+            else:
+                spans.append([x])
+        for span in spans:
+            options = []
+            for x in span:
+                r, g, b = px[x, y][:3]
+                d = sorted(((r - p[0]) ** 2 + (g - p[1]) ** 2 + (b - p[2]) ** 2, i) for i, p in enumerate(palette))
+                options.append([o for o in d if o[0] <= reach * reach][:8] or d[:1])
+            cost = {i: e for e, i in options[0]}
+            back = []
+            for opts in options[1:]:
+                cheapest = min(cost, key=cost.get)
+                now, came = {}, {}
+                for e, i in opts:
+                    stay, switch = cost.get(i), cost[cheapest] + smooth
+                    now[i], came[i] = (stay + e, i) if stay is not None and stay <= switch else (switch + e, cheapest)
+                cost = now
+                back.append(came)
+            i = min(cost, key=cost.get)
+            for k in range(len(span) - 1, -1, -1):
+                out[(span[k], y)] = "#%02x%02x%02x" % palette[i]
+                if k:
+                    i = back[k - 1][i]
+    return out
+
+
 def pixel_group(x, y, h_units, size, inner, crisp=True):
     """Pixel strokes (one unit per pixel) placed at x, y and scaled to h_units tall. Crisp edges keep hard
     pixels, but at a scale between whole pixels they make rows uneven; smoothed, the rows stay even."""

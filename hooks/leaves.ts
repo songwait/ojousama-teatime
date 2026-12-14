@@ -40,11 +40,9 @@ const leaves: Buffer = buffer({ size: [SLOTS, 1], float: 32, filter: 'nearest' }
   return next
 })
 
-// The leaves drawn as quads, each shaped and coloured in `paint`, into a layer the picture shows.
-const layer: Buffer = buffer({ scale: 1 })
-
+// The leaves drawn as quads, each shaped and coloured in `paint`, straight onto the picture.
 const draw = shapes(
-  { count: 6, instances: SLOTS, cover: 0.02, draw: 'triangles', into: layer, clear: true, blend: 'over' },
+  { count: 6, instances: SLOTS, cover: 0.02, draw: 'triangles', into: scene, blend: 'over' },
   (vertex, instance) => {
     const leaf = leaves.at(vec2(instance, 0))
     const age = LIFE - leaf.z
@@ -104,6 +102,7 @@ const draw = shapes(
   },
 )
 
-const show = picture(p => layer.sample(p.uv))
+// Nothing of its own: the leaves are drawn straight onto it.
+const show = picture(() => vec4(0, 0, 0, 0))
 
-export default shader({ fps: 30, passes: [leaves, layer, draw, show] })
+export default shader({ fps: 30, passes: [leaves, show, draw] })
