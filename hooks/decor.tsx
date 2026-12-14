@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 
 import { FEIYU_AVATAR, OJOU_AVATAR } from './mini.js'
 
-// The chat decorations: avatars beside messages, who is busy on the working line, the two heads with
+// The chat decorations: avatars with a name and a kaomoji above messages, who is busy on the working line, the two heads with
 // a line of talk above the prompt, a word after the hint line, and a status line. /ojou deco turns them
 // on and off together.
 
@@ -29,6 +29,20 @@ const SPIN_WORDS: Record<string, string> = {
 }
 
 const HINT_WORDS = { working: '大肥鱼跑腿中', draft: '大小姐在听', idle: '大小姐在喝茶' }
+
+// Beside each avatar: the name and a kaomoji, picked by the message's text so a redraw keeps it.
+const OJOU_FACES = ['(￣ー￣)', '( ˘ω˘ )', '(｀・ω・´)', '(￣︶￣)', '( •̀ ω •́ )✧', '(〃▽〃)', '(・ω<)☆', '(￣▽￣)ノ☕', '( ´ ▽ ` )ﾉ']
+const FEIYU_FACES = ['(≧▽≦)', 'ヾ(≧▽≦*)o', '(๑•̀ㅂ•́)و✧', '٩(ˊᗜˋ*)و', '(ノ>ω<)ノ', '(*^▽^*)', '＼(^o^)／', 'o(*≧▽≦)ツ🍚', "(〃'▽'〃)"]
+
+function faceFor(faces: readonly string[], text: string): string {
+  let hash = 0
+
+  for (const ch of text) {
+    hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) | 0
+  }
+
+  return faces[Math.abs(hash) % faces.length] ?? faces[0]!
+}
 
 const AVATAR = 28
 const PERSON_ORIGINS = ['composer', 'sdk', 'bridge']
@@ -68,13 +82,15 @@ export function registerDecor(on: On): void {
       return next(e)
     }
 
-    const { Box, Svg } = $.ui.resolve(e)
+    const { Box, Svg, Text } = $.ui.resolve(e)
     const body = await next(e)
 
     return (
       <Box flexDirection="column" gap="xs">
-        <Box flexDirection="row">
+        <Box flexDirection="row" alignItems="center" gap="xs">
           <Svg source={OJOU_AVATAR} width={AVATAR} height={AVATAR} alt="大小姐" />
+          <Text size="footnote" weight="semibold">大小姐</Text>
+          <Text size="footnote" dimColor>{faceFor(OJOU_FACES, e.props.text)}</Text>
         </Box>
         {body}
       </Box>
@@ -93,13 +109,15 @@ export function registerDecor(on: On): void {
       return next(e)
     }
 
-    const { Box, Svg } = $.ui.resolve(e)
+    const { Box, Svg, Text } = $.ui.resolve(e)
     const body = await next(e)
 
     // The message keeps the row's full width and the app's own placing of its bubble.
     return (
       <Box flexDirection="column" gap="xs">
-        <Box flexDirection="row" justifyContent="flex-end">
+        <Box flexDirection="row" justifyContent="flex-end" alignItems="center" gap="xs">
+          <Text size="footnote" dimColor>{faceFor(FEIYU_FACES, e.props.text)}</Text>
+          <Text size="footnote" weight="semibold">大肥鱼</Text>
           <Svg source={FEIYU_AVATAR} width={AVATAR} height={AVATAR} alt="大肥鱼" />
         </Box>
         {body}

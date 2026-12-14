@@ -314,3 +314,36 @@ describe('wide content in a message', () => {
     await mine.unmount()
   })
 })
+
+describe('the name tag beside each avatar', () => {
+  const faces = async ($: Parameters<TestBody>[0], component: 'AssistantMessage' | 'UserMessage', text: string) => {
+    const props =
+      component === 'AssistantMessage'
+        ? { text, isFirstOfReply: true }
+        : { text, origin: { kind: 'sdk' as const }, isExpanded: false }
+    const ui = await $.ui.mount({ plugin: 'ojousama-teatime', component, surface: 'desktop', props } as never)
+    const texts = (await ui.findAll({ type: 'Text' })).map(node => node.text)
+
+    await ui.unmount()
+
+    return texts
+  }
+
+  test('carries the name and a kaomoji that stays the same for the same message', async ($, on) => {
+    stubs(on)
+    on('ui.render', ($, e) => {
+      const { Text } = $.ui.resolve(e)
+
+      return <Text>engine</Text>
+    })
+    await $.session.start(START)
+
+    const reply = await faces($, 'AssistantMessage', '好的，表格在下面。')
+    const mine = await faces($, 'UserMessage', 'Ciallo')
+
+    expect(reply).toContain('大小姐')
+    expect(mine).toContain('大肥鱼')
+    expect(reply.some(text => /[(（].+[)）]/.test(text ?? ''))).toBe(true)
+    expect(await faces($, 'AssistantMessage', '好的，表格在下面。')).toEqual(reply)
+  })
+})
