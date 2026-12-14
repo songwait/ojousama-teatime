@@ -2,7 +2,7 @@ import type { Register } from 'claude-code'
 
 import {
   applyLook, chooseLook, type Look, loadSettings, pairAt, placePair, refusedText, SCENE_NAME, settings, showStage,
-  STAGE_PANE, STAGE_TITLE, switchDeco, switchRipple, switchVoice,
+  STAGE_PANE, STAGE_TITLE, switchDeco, switchLeaves, switchVoice,
 } from './actions.js'
 import { BACKDROP } from './backdrop.js'
 import { registerDecor, startDecor } from './decor.js'
@@ -16,7 +16,7 @@ import { registerVoice, startVoice } from './voice.js'
 //   - the look (look.ts): the palette, message bubbles (the person's whale blue, Claude's cream) and a
 //     sound of waves with soft cues, which the desktop app plays once the person turns it on;
 //   - the backdrop: a seaside at dusk (night in dark mode) behind the conversation, the two of them in
-//     the strip left of the conversation column, moving; ripples on its sea (ripple.ts), and a line
+//     the strip left of the conversation column, moving; leaves falling from the pointer (leaves.ts), and a line
 //     from whichever of them is clicked;
 //   - the stage: a portrait seaside in a side pane where the two of them move (/ojou pane);
 //   - chat decorations: avatars, a line of talk above the prompt, words on the working line and the
@@ -68,7 +68,7 @@ function helpText(): string {
     '/ojou off      关闭皮肤\n' +
     '/ojou move N   两人离窗口左边多远，占窗口宽的百分比（0–85）\n' +
     '/ojou size N   两人多高，占窗口高的百分比（5–80）\n' +
-    '/ojou ripple on|off  海面涟漪：鼠标划过窗口边上露出的海面起波纹，点一下起水花\n' +
+    '/ojou leaves on|off  落叶：鼠标在窗口里移动时落下几片叶子，点一下撒一把\n' +
     '/ojou pane [off]  侧边小舞台：竖版的黄昏海边，两个人在里面动（off 关上）\n' +
     '/ojou deco on|off  聊天装饰：头像和颜文字、输入框上方的小人和台词、工作中那一行、提示行和状态栏\n' +
     '/ojou voice on|off  角色口吻：闲聊时 Claude 用大小姐和大肥鱼的对话回复（默认关）'
@@ -85,8 +85,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'ojou',
-      description: '大小姐的下午茶：不带参数打开设置面板；live 打开 / off 关闭 / move、size 调位置 / ripple 涟漪 / pane 小舞台 / deco 装饰 / voice 口吻',
-      argumentHint: '[help|live|off|move N|size N|ripple on/off|pane on/off|deco on/off|voice on/off]',
+      description: '大小姐的下午茶：不带参数打开设置面板；live 打开 / off 关闭 / move、size 调位置 / leaves 落叶 / pane 小舞台 / deco 装饰 / voice 口吻',
+      argumentHint: '[help|live|off|move N|size N|leaves on/off|pane on/off|deco on/off|voice on/off]',
     })
     await loadSettings($)
     await startDecor($)
@@ -147,8 +147,8 @@ export const register: Register = on => {
     }
 
     const toggles: Record<string, readonly [string, (isOn: boolean) => Promise<string>]> = {
-      ripple: ['ripple', isOn => switchRipple($, isOn)],
-      涟漪: ['ripple', isOn => switchRipple($, isOn)],
+      leaves: ['leaves', isOn => switchLeaves($, isOn)],
+      落叶: ['leaves', isOn => switchLeaves($, isOn)],
       deco: ['deco', isOn => switchDeco($, isOn)],
       装饰: ['deco', isOn => switchDeco($, isOn)],
       voice: ['voice', isOn => switchVoice($, isOn)],
@@ -165,7 +165,7 @@ export const register: Register = on => {
         return { text: await set(isOn) }
       }
 
-      const now = name === 'ripple' ? settings.ripple : name === 'voice' ? settings.voice : null
+      const now = name === 'leaves' ? settings.leaves : name === 'voice' ? settings.voice : null
 
       return { text: `${now === null ? '' : `现在${now ? '开着' : '关着'}。`}用法：/ojou ${name} on 或 /ojou ${name} off` }
     }
@@ -241,11 +241,11 @@ export const register: Register = on => {
       />
     )
 
-    if (!settings.ripple || e.surface !== 'desktop') {
+    if (!settings.leaves || e.surface !== 'desktop') {
       return scene
     }
 
-    return <Shader module="./ripple.ts">{scene}</Shader>
+    return <Shader module="./leaves.ts">{scene}</Shader>
   })
 
   // A click on the pair in the bare backdrop: whichever was clicked says something.

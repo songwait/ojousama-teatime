@@ -4,7 +4,7 @@ import { pairAt, SCENE_NAME } from './actions.js'
 import { pokeLine } from './talk.js'
 import { GLASS, PANE, PLUGIN, RUN, START, stubs } from './test-kit.js'
 
-// The two scenes: the backdrop behind the conversation, with ripples on its sea and a line from
+// The two scenes: the backdrop behind the conversation, with leaves falling from the pointer and a line from
 // whichever of the pair is clicked; and the stage in a side pane.
 
 type Drawn = { type: string; props?: Record<string, unknown>; children?: Drawn[] }
@@ -17,7 +17,7 @@ const backdrop = (scene: string, surface: 'desktop' | 'mobile' = 'desktop') => (
   props: { scene, plugin: PLUGIN, glass: GLASS },
 })
 
-test('the backdrop draws the moving seaside placed by its scene, under the ripples', async ($, on) => {
+test('the backdrop draws the moving seaside placed by its scene, under the leaves', async ($, on) => {
   stubs(on)
   await $.session.start(START)
 
@@ -26,7 +26,7 @@ test('the backdrop draws the moving seaside placed by its scene, under the rippl
   const svg = drawn.children?.[0]
   const source = String(svg?.props?.source)
 
-  expect(drawn).toMatchObject({ type: 'Shader', props: { module: 'hooks/ripple.ts' } })
+  expect(drawn).toMatchObject({ type: 'Shader', props: { module: 'hooks/leaves.ts' } })
   expect(drawn.children?.length).toBe(1)
   expect(svg).toMatchObject({ type: 'Svg', props: { isInteractive: true } })
   expect(source).toContain('--m:0.4;--s:0.35')
@@ -35,7 +35,7 @@ test('the backdrop draws the moving seaside placed by its scene, under the rippl
   await ui.unmount()
 })
 
-test('with the ripples off, or on a phone, the backdrop is the Svg alone', async ($, on) => {
+test('with the leaves off, or on a phone, the backdrop is the Svg alone', async ($, on) => {
   const { store } = stubs(on)
   await $.session.start(START)
 
@@ -43,8 +43,8 @@ test('with the ripples off, or on a phone, the backdrop is the Svg alone', async
   expect(await phone.drawn()).toMatchObject({ type: 'Svg' })
   await phone.unmount()
 
-  await $.command.run({ ...RUN, command: 'ojou', args: 'ripple off' })
-  expect(store.get('ripple')).toBe(false)
+  await $.command.run({ ...RUN, command: 'ojou', args: 'leaves off' })
+  expect(store.get('leaves')).toBe(false)
 
   const desk = await $.ui.mount(backdrop('ojou-seaside-m22-s20'))
   expect(await desk.drawn()).toMatchObject({ type: 'Svg', props: { isInteractive: true } })

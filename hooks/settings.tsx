@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 
 import {
-  chooseLook, MOVE_RANGE, placePair, settings, showStage, SIZE_RANGE, switchDeco, switchRipple, switchVoice,
+  chooseLook, MOVE_RANGE, placePair, settings, showStage, SIZE_RANGE, switchDeco, switchLeaves, switchVoice,
 } from './actions.js'
 import { decor } from './decor.js'
 
@@ -52,14 +52,14 @@ export function registerSettings(on: On): void {
     return (
       <Box flexDirection="column" gap="sm" padding="sm">
         {row('皮肤', choice('look-live', '海边', isLive, () => chooseLook($, 'live')), choice('look-off', '关闭', !isLive, () => chooseLook($, 'off')))}
-        {toggle('ripple', '海面涟漪', settings.ripple, isOn => switchRipple($, isOn))}
+        {toggle('leaves', '落叶', settings.leaves, isOn => switchLeaves($, isOn))}
         {stepper('move', '两人的位置', `左起 ${settings.move}%`, MOVE_RANGE)}
         {stepper('size', '两人的大小', `高 ${settings.size}%`, SIZE_RANGE)}
         {toggle('pane', '侧边小舞台', settings.pane, isOn => showStage($, isOn))}
         {toggle('deco', '聊天装饰', decor.isOn, isOn => switchDeco($, isOn))}
         {toggle('voice', '角色口吻', settings.voice, isOn => switchVoice($, isOn))}
         <Text size="footnote" dimColor>
-          这些也能用命令改，/ojou help 列出全部。涟漪只在窗口边上露出的海面上起，点一下起水花。
+          这些也能用命令改，/ojou help 列出全部。落叶：鼠标在窗口里移动时落下几片，点一下撒一把。
         </Text>
       </Box>
     )

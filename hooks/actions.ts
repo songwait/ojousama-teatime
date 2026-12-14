@@ -5,7 +5,7 @@ import { COLORS, setLook } from './look.js'
 import type { Who } from './talk.js'
 import { startVoice } from './voice.js'
 
-// What /ojou and the settings pane change: the look, where the pair stands, the side stage, the ripples,
+// What /ojou and the settings pane change: the look, where the pair stands, the side stage, the leaves,
 // the decorations and the voice. Each action stores its choice, applies it and answers one line.
 
 export type Look = 'live' | 'off'
@@ -26,7 +26,7 @@ export const STAGE_PANE = 'ojou-stage'
 export const STAGE_TITLE = '大小姐和大肥鱼'
 
 /** The choices as last read or set; what the backdrop and the settings pane draw from. */
-export const settings = { look: DEFAULT_LOOK as Look, move: 22, size: 20, pane: false, ripple: true, voice: false }
+export const settings = { look: DEFAULT_LOOK as Look, move: 22, size: 20, pane: false, leaves: true, voice: false }
 
 function isLook(value: unknown): value is Look {
   return value === 'live' || value === 'off'
@@ -44,7 +44,7 @@ export async function loadSettings($: EngineInterface): Promise<void> {
   settings.move = numberOr(await $.store.get('move'), 22)
   settings.size = numberOr(await $.store.get('size'), 20)
   settings.pane = (await $.store.get('pane')) === true
-  settings.ripple = (await $.store.get('ripple')) !== false
+  settings.leaves = (await $.store.get('leaves')) !== false
   settings.voice = (await $.store.get('voice')) === true
 }
 
@@ -134,12 +134,12 @@ export async function showStage($: EngineInterface, isOn: boolean): Promise<stri
     : `记下了，但这里摆不下面板：${opened.reason}`
 }
 
-export async function switchRipple($: EngineInterface, isOn: boolean): Promise<string> {
-  settings.ripple = isOn
-  await $.store.set('ripple', isOn)
+export async function switchLeaves($: EngineInterface, isOn: boolean): Promise<string> {
+  settings.leaves = isOn
+  await $.store.set('leaves', isOn)
   $.ui.invalidate('ui.render')
 
-  return isOn ? '海面涟漪已打开：鼠标划过窗口边上露出的海面会起波纹，点一下起水花。' : '海面涟漪已关闭。'
+  return isOn ? '落叶已打开：鼠标在窗口里移动时会落下几片叶子，点一下撒一把。' : '落叶已关闭。'
 }
 
 export async function switchDeco($: EngineInterface, isOn: boolean): Promise<string> {

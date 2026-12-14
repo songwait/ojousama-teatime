@@ -82,7 +82,7 @@ test('/ojou alone opens the settings pane, and /ojou help lists every command', 
 
   const help = JSON.stringify(await $.command.run({ ...RUN, command: 'ojou', args: 'help' }))
 
-  for (const word of ['live', 'off', 'move', 'size', 'ripple', 'pane', 'deco', 'voice']) {
+  for (const word of ['live', 'off', 'move', 'size', 'leaves', 'pane', 'deco', 'voice']) {
     expect(help).toContain(`/ojou ${word}`)
   }
 })
@@ -91,5 +91,5 @@ test('/ojou answers a word it does not know, and a switch given no on or off', a
   stubs(on)
 
   expect(JSON.stringify(await $.command.run({ ...RUN, command: 'ojou', args: 'dance' }))).toContain('不认得')
-  expect(JSON.stringify(await $.command.run({ ...RUN, command: 'ojou', args: 'ripple' }))).toContain('/ojou ripple on')
+  expect(JSON.stringify(await $.command.run({ ...RUN, command: 'ojou', args: 'leaves' }))).toContain('/ojou leaves on')
 })
