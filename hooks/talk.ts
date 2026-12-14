@@ -204,6 +204,16 @@ export function greeting(now: Date, index: number): string {
   return pick(GREETINGS[dayPart(now.getHours())], index)
 }
 
+// What each says when clicked in the backdrop.
+const POKES: Record<Who, readonly string[]> = {
+  ojou: ['大小姐：……戳本小姐做什么。', '大小姐：茶要洒了！', '大小姐：哼，有事就说。'],
+  feiyu: ['大肥鱼：嘿嘿，被你发现啦！', '大肥鱼：要一起吃饭吗？', '大肥鱼：别戳啦，饭要洒了～'],
+}
+
+export function pokeLine(who: Who, count: number): string {
+  return pick(POKES[who], count)
+}
+
 const IDLE_WORDS: Record<DayPart, string> = {
   late: '大小姐在打盹',
   morning: '大小姐在吃早点',

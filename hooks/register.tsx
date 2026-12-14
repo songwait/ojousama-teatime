@@ -1,76 +1,39 @@
-import type { Register, ThemeResult, ThemeSetArgs } from 'claude-code'
+import type { Register } from 'claude-code'
 
+import {
+  applyLook, chooseLook, type Look, loadSettings, pairAt, placePair, refusedText, SCENE_NAME, settings, showStage,
+  STAGE_PANE, STAGE_TITLE, switchDeco, switchRipple, switchVoice,
+} from './actions.js'
 import { BACKDROP } from './backdrop.js'
 import { registerDecor, startDecor } from './decor.js'
-import { COLOR_PROBLEMS, COLORS, setLook } from './look.js'
+import { COLOR_PROBLEMS } from './look.js'
+import { registerSettings, SETTINGS_PANE, SETTINGS_TITLE } from './settings.js'
 import { STAGE } from './stage.js'
-import { greeting } from './talk.js'
+import { greeting, pokeLine } from './talk.js'
 import { registerVoice, startVoice } from './voice.js'
 
 // 大小姐的下午茶 (ojousama-teatime): a fan-made skin of Claude 大小姐 and DeepSeek 大肥鱼.
 //   - the look (look.ts): the palette, message bubbles (the person's whale blue, Claude's cream) and a
 //     sound of waves with soft cues, which the desktop app plays once the person turns it on;
 //   - the backdrop: a seaside at dusk (night in dark mode) behind the conversation, the two of them in
-//     the strip left of the conversation column, moving (/ojou move, /ojou size);
+//     the strip left of the conversation column, moving; ripples on its sea (ripple.ts), and a line
+//     from whichever of them is clicked;
 //   - the stage: a portrait seaside in a side pane where the two of them move (/ojou pane);
 //   - chat decorations: avatars, a line of talk above the prompt, words on the working line and the
-//     hint, a status line (decor.tsx, /ojou deco);
+//     hint, a status line (decor.tsx, talk.ts, /ojou deco);
 //   - the voice: an added system prompt section so small talk comes back as the two of them talking
-//     (voice.ts, /ojou voice, off by default).
+//     (voice.ts, /ojou voice, off by default);
+//   - the settings pane (settings.tsx): /ojou opens it, a button for every choice.
 //
 // The desktop app animates a backdrop's one root Svg with CSS (since Claude Code 2.1.335); several
 // stacked Svgs draw but hold still, and embedded pictures are refused. So the backdrop is one vector
 // SVG moving with CSS, and the pane's stage moves with SMIL in its framed Svg.
 
-type Look = 'live' | 'off'
-
-const DEFAULT_LOOK: Look = 'live'
-
-// Where the pair stands, as window percentages: move = left edge (share of the width), size = height
-// (share of the height). Both ride in the scene's name, so a change is a new scene the app has to draw
-// afresh, and the render hook reads them back from the name.
-const SCENE_PREFIX = 'ojou-seaside'
-const SCENE_NAME = /^ojou-seaside-m(\d+)-s(\d+)$/
-const DEFAULT_MOVE = 22
-const DEFAULT_SIZE = 20
-
 // The backdrop ships with its placement in CSS variables on its root; the render hook rewrites them.
 const SCENE_VARS = /--m:[0-9.]+;--s:[0-9.]+/
 
-function live(move: number, size: number): ThemeSetArgs {
-  return {
-    colors: COLORS,
-    backdrop: { scene: `${SCENE_PREFIX}-m${move}-s${size}`, glass: { blur: 14, opacity: 0.6 } },
-  }
-}
-
-// theme.set throws where this Claude Code refuses the theme, as one that spells the backdrop otherwise
-// does (2.1.321 wanted `backdrop: { id }`; 2.1.325 takes `scene`). Left to throw, it skipped the whole
-// hook: no colors or greeting at the start, and /ojou answering "no command.run hook answered it".
-// Caught, it comes back as one line saying why. setLook first drops what an older build refuses
-// (sound, then style), so only a theme refused even without them is reported.
-type Themer = { theme: { set: (attributes: ThemeSetArgs) => Promise<ThemeResult> } }
-
-async function setTheme(
-  $: Themer,
-  attributes: ThemeSetArgs,
-): Promise<{ set: ThemeResult; dropped: string[] } | { refused: string }> {
-  try {
-    return await setLook($, attributes)
-  } catch (error) {
-    return { refused: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-function refusedText(reason: string): string {
-  return `皮肤没能打开，Claude Code 不认这次设置（${reason}）。Claude Code 不是最新版的话，更新后再试。`
-}
-
-// The stage in a side pane (/ojou pane): a portrait seaside where the two of them move (SMIL runs in a
-// framed SVG in a pane). Whether it is open is remembered and reopened at the session's start.
-const STAGE_PANE = 'ojou-stage'
-const STAGE_TITLE = '大小姐和大肥鱼'
-const STAGE_W = 360                                         // the stage drawing's own size (gen_stage.py)
+// The stage drawing's own size (gen_stage.py), and how the pane's cells measure in pixels.
+const STAGE_W = 360
 const STAGE_H = 540
 const STAGE_TOP = -900
 const STAGE_CELL_PX = 9
@@ -90,52 +53,50 @@ const ALIASES: Record<string, Look> = {
   off: 'off', 关: 'off', 关闭: 'off',
 }
 
-function isLook(value: unknown): value is Look {
-  return value === 'live' || value === 'off'
+const ON_WORDS = ['on', '开', '打开']
+const OFF_WORDS = ['off', '关', '关闭']
+
+function switchOf(arg: string | undefined): boolean | null {
+  return arg !== undefined && ON_WORDS.includes(arg) ? true : arg !== undefined && OFF_WORDS.includes(arg) ? false : null
 }
 
-type Store = { store: { get: (key: string) => Promise<unknown> } }
-
-async function storedNumber($: Store, key: string, fallback: number): Promise<number> {
-  const value = await $.store.get(key)
-
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-async function placement($: Store): Promise<{ move: number; size: number }> {
-  return {
-    move: await storedNumber($, 'move', DEFAULT_MOVE),
-    size: await storedNumber($, 'size', DEFAULT_SIZE),
-  }
-}
-
-async function storedLook($: Store): Promise<Look> {
-  const stored = await $.store.get('look')
-
-  // Anything else stored (a look an earlier version had) falls back to the seaside.
-  return isLook(stored) ? stored : DEFAULT_LOOK
+function helpText(): string {
+  return (
+    `现在：${NAMES[settings.look]}；两人在左起 ${settings.move}%，高 ${settings.size}%。\n` +
+    '/ojou          打开设置面板，每一项都有按钮\n' +
+    '/ojou live     打开皮肤（黄昏海边，深色模式是夜景）\n' +
+    '/ojou off      关闭皮肤\n' +
+    '/ojou move N   两人离窗口左边多远，占窗口宽的百分比（0–85）\n' +
+    '/ojou size N   两人多高，占窗口高的百分比（5–80）\n' +
+    '/ojou ripple on|off  海面涟漪：鼠标划过窗口边上露出的海面起波纹，点一下起水花\n' +
+    '/ojou pane [off]  侧边小舞台：竖版的黄昏海边，两个人在里面动（off 关上）\n' +
+    '/ojou deco on|off  聊天装饰：头像和颜文字、输入框上方的小人和台词、工作中那一行、提示行和状态栏\n' +
+    '/ojou voice on|off  角色口吻：闲聊时 Claude 用大小姐和大肥鱼的对话回复（默认关）'
+  )
 }
 
 export const register: Register = on => {
   registerDecor(on)
   registerVoice(on)
+  registerSettings(on)
+
+  let pokes = 0
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'ojou',
-      description: '大小姐的下午茶：live 打开 / off 关闭 / move、size 调位置 / pane 侧边小舞台 / deco 装饰 / voice 角色口吻',
-      argumentHint: '[live|off|move N|size N|pane on/off|deco on/off|voice on/off]',
+      description: '大小姐的下午茶：不带参数打开设置面板；live 打开 / off 关闭 / move、size 调位置 / ripple 涟漪 / pane 小舞台 / deco 装饰 / voice 口吻',
+      argumentHint: '[help|live|off|move N|size N|ripple on/off|pane on/off|deco on/off|voice on/off]',
     })
+    await loadSettings($)
     await startDecor($)
     await startVoice($)
 
-    if ((await $.store.get('pane')) === true) {
+    if (settings.pane) {
       await $.ui.open({ id: STAGE_PANE, title: STAGE_TITLE })
     }
 
-    const look = await storedLook($)
-
-    if (look === 'live') {
+    if (settings.look === 'live') {
       // While building: the line that would stop Desktop painting the colors.
       const unpainted = COLOR_PROBLEMS.find(line => line.startsWith("Desktop won't paint"))
 
@@ -143,8 +104,7 @@ export const register: Register = on => {
         $.ui.toast(unpainted)
       }
 
-      const { move, size } = await placement($)
-      const theme = await setTheme($, live(move, size))
+      const theme = await applyLook($)
 
       if ('refused' in theme) {
         $.ui.toast(refusedText(theme.refused))
@@ -158,128 +118,66 @@ export const register: Register = on => {
 
   on('command.run', { command: 'ojou' }, async ($, e) => {
     const [word = '', arg] = e.args.trim().toLowerCase().split(/\s+/)
-    const current = await storedLook($)
-    const { move, size } = await placement($)
 
-    if (word === '') {
-      return {
-        text:
-          `现在：${NAMES[current]}；两人在左起 ${move}%，高 ${size}%。\n` +
-          '/ojou live     打开皮肤（黄昏海边，深色模式是夜景）\n' +
-          '/ojou off      关闭皮肤\n' +
-          '/ojou move N   两人离窗口左边多远，占窗口宽的百分比（0–85）\n' +
-          '/ojou size N   两人多高，占窗口高的百分比（5–80）\n' +
-          '/ojou pane [off]  侧边小舞台：竖版的黄昏海边，两个人在里面动（off 关上）\n' +
-          '/ojou deco on|off  聊天里的装饰：头像、输入框上方的小人和台词、工作中那一行、提示行和状态栏\n' +
-          '/ojou voice on|off  角色口吻：闲聊时 Claude 用大小姐和大肥鱼的对话回复（默认关）',
-      }
+    if (word === '' || word === 'set' || word === '设置' || word === 'panel') {
+      const opened = await $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE, focus: true })
+
+      return { text: opened.isPlaced ? '设置面板已打开。/ojou help 列出全部命令。' : helpText() }
+    }
+
+    if (word === 'help' || word === '帮助') {
+      return { text: helpText() }
     }
 
     if (word === 'move' || word === 'size' || word === '位置' || word === '大小') {
-      const isMove = word === 'move' || word === '位置'
+      const which = word === 'move' || word === '位置' ? 'move' : 'size'
       const value = Number(arg)
-      const [min, max] = isMove ? [0, 85] : [5, 80]
 
       if (arg === undefined || !Number.isFinite(value)) {
-        return { text: isMove ? `现在左起 ${move}%。用法：/ojou move 30` : `现在高 ${size}%。用法：/ojou size 20` }
+        return {
+          text: which === 'move' ? `现在左起 ${settings.move}%。用法：/ojou move 30` : `现在高 ${settings.size}%。用法：/ojou size 20`,
+        }
       }
 
-      const clamped = Math.round(Math.min(max, Math.max(min, value)))
-      await $.store.set(isMove ? 'move' : 'size', clamped)
-
-      if (current !== 'live') {
-        return { text: (isMove ? `已记下左起 ${clamped}%` : `已记下高 ${clamped}%`) + '，打开皮肤后生效：/ojou live' }
-      }
-
-      // A new scene name makes the app draw the backdrop again with the new placement.
-      const moved = await setTheme($, isMove ? live(clamped, size) : live(move, clamped))
-
-      if ('refused' in moved) {
-        return { text: refusedText(moved.refused) }
-      }
-
-      return { text: isMove ? `两人挪到左起 ${clamped}%。` : `两人的高度改成窗口的 ${clamped}%。` }
+      return { text: await placePair($, which, value) }
     }
 
     if (word === 'pane' || word === '舞台' || word === '面板') {
-      if (arg === 'off' || arg === '关' || arg === '关闭') {
-        await $.store.set('pane', false)
-        await $.ui.close({ id: STAGE_PANE })
-
-        return { text: '侧边小舞台已关上。/ojou pane 可以再打开。' }
-      }
-
-      await $.store.set('pane', true)
-      const opened = await $.ui.open({ id: STAGE_PANE, title: STAGE_TITLE })
-
-      return {
-        text: opened.isPlaced
-          ? '侧边小舞台已打开，下次开会话会自动打开。/ojou pane off 关上。'
-          : `记下了，但这里摆不下面板：${opened.reason}`,
-      }
+      return { text: await showStage($, switchOf(arg) !== false) }
     }
 
-    if (word === 'voice' || word === '口吻' || word === '角色') {
-      const isOn = arg === undefined ? null : ['on', '开', '打开'].includes(arg) ? true : ['off', '关', '关闭'].includes(arg) ? false : null
-
-      if (isOn === null) {
-        const now = (await $.store.get('voice')) === true
-
-        return { text: `角色口吻现在${now ? '开着' : '关着'}。用法：/ojou voice on 或 /ojou voice off` }
-      }
-
-      await $.store.set('voice', isOn)
-      await startVoice($)
-
-      return {
-        text: isOn
-          ? '角色口吻已打开：闲聊时由大小姐和大肥鱼来回话，做正事照常。从下一条消息起生效。'
-          : '角色口吻已关闭。',
-      }
+    const toggles: Record<string, readonly [string, (isOn: boolean) => Promise<string>]> = {
+      ripple: ['ripple', isOn => switchRipple($, isOn)],
+      涟漪: ['ripple', isOn => switchRipple($, isOn)],
+      deco: ['deco', isOn => switchDeco($, isOn)],
+      装饰: ['deco', isOn => switchDeco($, isOn)],
+      voice: ['voice', isOn => switchVoice($, isOn)],
+      口吻: ['voice', isOn => switchVoice($, isOn)],
+      角色: ['voice', isOn => switchVoice($, isOn)],
     }
+    const toggle = toggles[word]
 
-    if (word === 'deco' || word === '装饰') {
-      const isOn = arg === undefined ? null : ['on', '开', '打开'].includes(arg) ? true : ['off', '关', '关闭'].includes(arg) ? false : null
+    if (toggle !== undefined) {
+      const [name, set] = toggle
+      const isOn = switchOf(arg)
 
-      if (isOn === null) {
-        return { text: '用法：/ojou deco on 或 /ojou deco off' }
+      if (isOn !== null) {
+        return { text: await set(isOn) }
       }
 
-      await $.store.set('deco', isOn)
-      await startDecor($)
-      $.ui.invalidate('ui.render')
+      const now = name === 'ripple' ? settings.ripple : name === 'voice' ? settings.voice : null
 
-      return { text: isOn ? '聊天装饰已打开。' : '聊天装饰已关闭。' }
+      return { text: `${now === null ? '' : `现在${now ? '开着' : '关着'}。`}用法：/ojou ${name} on 或 /ojou ${name} off` }
     }
 
     // "/ojou live off" reads as off, "/ojou live on" as on.
     const look = word === 'live' && arg !== undefined && ALIASES[arg] !== undefined ? ALIASES[arg] : ALIASES[word]
 
     if (look === undefined) {
-      return { text: `不认得“${e.args.trim()}”。可以用 live、off、move N、size N、pane、deco、voice。` }
+      return { text: `不认得“${e.args.trim()}”。/ojou help 列出全部命令，/ojou 打开设置面板。` }
     }
 
-    await $.store.set('look', look)
-
-    if (look === 'off') {
-      await $.theme.clear()
-
-      return { text: '皮肤已关闭。/ojou live 可以再打开。' }
-    }
-
-    const theme = await setTheme($, live(move, size))
-
-    if ('refused' in theme) {
-      return { text: refusedText(theme.refused) }
-    }
-
-    if (!theme.set.isDrawn) {
-      return { text: `已记下，但这里画不出主题：${theme.set.reason}` }
-    }
-
-    return {
-      text: theme.dropped.length > 0 ? `皮肤已打开（这个版本的应用不收：${theme.dropped.join('、')}）。` : '皮肤已打开。',
-    }
+    return { text: await chooseLook($, look) }
   })
 
   on('ui.render', { component: 'Pane', requestId: STAGE_PANE }, ($, e) => {
@@ -316,9 +214,10 @@ export const register: Register = on => {
     )
   })
 
-  // The person closing the pane from its mark turns the stage off for later sessions too.
+  // The person closing the stage from its mark: it stays closed in later sessions too.
   on('ui.close', { id: STAGE_PANE }, async ($, e, next) => {
     if (e.origin.kind === 'person') {
+      settings.pane = false
       await $.store.set('pane', false)
     }
 
@@ -332,15 +231,38 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Svg } = $.ui.resolve(e)
+    const { Shader, Svg } = $.ui.resolve(e)
     const vars = `--m:${Number(named[1]) / 100};--s:${Number(named[2]) / 100}`
-
-    return (
+    const scene = (
       <Svg
         source={BACKDROP.replace(SCENE_VARS, vars)}
         alt="黄昏的海边，Claude 大小姐捧着茶杯，大肥鱼捧着一碗白米饭"
         isInteractive
       />
     )
+
+    if (!settings.ripple || e.surface !== 'desktop') {
+      return scene
+    }
+
+    return <Shader module="./ripple.ts">{scene}</Shader>
+  })
+
+  // A click on the pair in the bare backdrop: whichever was clicked says something.
+  on('ui.pointer', ($, e, next) => {
+    const named = SCENE_NAME.exec(e.scene)
+
+    if (named === null) {
+      return next(e)
+    }
+
+    const who = pairAt(named, e.x, e.y)
+
+    if (who !== undefined) {
+      pokes += 1
+      $.ui.toast(pokeLine(who, pokes))
+    }
+
+    return next(e)
   })
 }

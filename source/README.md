@@ -41,6 +41,10 @@ Each SVG must stay under 131,072 characters (the app's limit for one `Svg`); the
 - Embedded `data:` images in the SVG are dropped, in the backdrop and in panes; image backdrops
   (JPEG, PNG, animated PNG) and a Markdown picture did not show.
 - In a side pane, a framed SVG runs SMIL animation: that is the stage.
+- A backdrop's Svg can sit under one `Shader` (`hooks/ripple.ts`), which the app plays on the GPU
+  and feeds the pointer. The ripples there find the sea from where it lies in `sheets/empty1.png`
+  (the horizon at 60% down, the wall's back edge from 83% at the left rising toward the pillar at
+  92% across): redraw the painting, and those numbers in `ripple.ts` change with it.
 - When a backdrop is shown still (reduced motion, or held still), the app writes its markup out again
   (tags spelled out, colours as `rgb()`), and leaves it out past 131,072 characters. The backdrop's
   rewrite comes to about 125,000.

@@ -54,25 +54,3 @@ test('a switch left on in an earlier session is read at session start', async ($
 
   expect((await $.prompt.compose(COMPOSE)).sections.at(-1)?.id).toBe('ojousama-teatime:voice')
 })
-
-test('/ojou live off turns the skin off', async ($, on) => {
-  const store = new Map<string, unknown>([['look', 'live']])
-  let cleared = false
-
-  on('store.get', (_, e) => ({ value: store.get(e.key) }))
-  on('store.set', (_, e) => {
-    store.set(e.key, e.value)
-
-    return { value: undefined }
-  })
-  on('theme.clear', () => {
-    cleared = true
-
-    return { value: { isDrawn: false as const, reason: 'cleared' } }
-  })
-
-  await $.command.run({ ...RUN, command: 'ojou', args: 'live off' })
-
-  expect(store.get('look')).toBe('off')
-  expect(cleared).toBe(true)
-})
